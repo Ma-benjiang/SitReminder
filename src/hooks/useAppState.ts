@@ -19,13 +19,29 @@ export function useAppState(): UiSnapshot | null {
       if (active) setSnap(next);
     };
 
-    invoke<UiSnapshot>("get_state")
-      .then(applySnapshot)
-      .catch((err) => console.error("get_state error:", err));
+    const refreshState = () => {
+      invoke<UiSnapshot>("get_state")
+        .then(applySnapshot)
+        .catch((err) => console.error("get_state error:", err));
+    };
+
+    refreshState();
 
     const unlistenPromise = listen<UiSnapshot>("state-updated", (event) => {
       applySnapshot(event.payload);
     });
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        refreshState();
+      }
+    };
+    const onFocus = () => {
+      refreshState();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
 
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const onSystemThemeChange = () => {
@@ -37,6 +53,8 @@ export function useAppState(): UiSnapshot | null {
 
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
       mediaQuery.removeEventListener("change", onSystemThemeChange);
       unlistenPromise.then((unlisten) => unlisten());
     };

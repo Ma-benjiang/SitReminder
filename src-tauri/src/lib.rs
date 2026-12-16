@@ -2,6 +2,7 @@ mod fullscreen;
 mod i18n;
 mod idle;
 mod model;
+mod power;
 mod sound;
 mod state;
 mod storage;
@@ -31,6 +32,7 @@ pub struct SharedRuntime {
     pub should_quit: AtomicBool,
     pub last_tick_ts: Mutex<f64>,
     pub last_persist_ts: Mutex<f64>,
+    pub _app_activity: power::AppActivityGuard,
 }
 
 fn now_unix_secs() -> f64 {
@@ -148,6 +150,18 @@ fn publish_snapshot(app: &AppHandle) {
     };
     tray::update_tray(app, &snap);
     let _ = app.emit("state-updated", &snap);
+}
+
+fn emit_state_to_minibar(app: &AppHandle) {
+    let rt = app.state::<SharedRuntime>();
+    let now = now_unix_secs();
+    let today = storage::today_date_local();
+    let snap = {
+        let mut guard = rt.engine.lock().unwrap();
+        refresh_autostart_flag(app, &mut guard);
+        guard.snapshot(now, today)
+    };
+    let _ = app.emit_to("minibar", "state-updated", &snap);
 }
 
 fn run_engine_op<F>(app: &AppHandle, op: F) -> UiSnapshot
@@ -470,6 +484,7 @@ fn pet_drag_start(app: AppHandle) {
 fn pet_pointer_enter(app: AppHandle) {
     let tracker = app.state::<WindowTracker>();
     windows::set_pet_pointer_inside(&app, true, &tracker);
+    emit_state_to_minibar(&app);
 }
 
 #[tauri::command]
@@ -631,6 +646,7 @@ pub fn run() {
                 should_quit: AtomicBool::new(false),
                 last_tick_ts: Mutex::new(now),
                 last_persist_ts: Mutex::new(now),
+                _app_activity: power::AppActivityGuard::begin(),
             });
             app.manage(WindowTracker::default());
             app.manage(Mutex::new(TrayCache::default()));
@@ -702,14 +718,18 @@ pub fn run() {
                     break;
                 }
                 let is_mouse_down = idle::is_left_mouse_down();
-                if let Some((new_edge, new_pos)) = windows::step_pet_dock_watcher(
+                let step_res = windows::step_pet_dock_watcher(
                     &dock_handle,
                     auto_hide,
                     force_expanded,
                     pet_visible,
                     is_mouse_down,
                     &tracker,
-                ) {
+                );
+                if step_res.expanded {
+                    emit_state_to_minibar(&dock_handle);
+                }
+                if let Some((new_edge, new_pos)) = step_res.persisted {
                     {
                         let mut guard = rt.engine.lock().unwrap();
                         guard.store.pet_dock_edge = new_edge;
@@ -724,6 +744,9 @@ pub fn run() {
                 let mut last_emit_key = String::new();
                 let mut tick_count: u64 = 0;
                 let mut cached_fullscreen = false;
+                let mut last_cursor_pos: Option<(f64, f64)> = None;
+                let mut last_cursor_move_ts =
+                    now_unix_secs() - idle::seconds_since_last_input();
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     let rt = tick_handle.state::<SharedRuntime>();
@@ -738,7 +761,20 @@ pub fn run() {
                         *last = now;
                         delta
                     };
-                    let idle_secs = idle::seconds_since_last_input();
+                    let hardware_idle = idle::seconds_since_last_input();
+                    if let Ok(cpos) = tick_handle.cursor_position() {
+                        let moved = last_cursor_pos.is_some_and(|(px, py)| {
+                            (cpos.x - px).abs() > 2.0 || (cpos.y - py).abs() > 2.0
+                        });
+                        if moved {
+                            last_cursor_move_ts = now;
+                        }
+                        last_cursor_pos = Some((cpos.x, cpos.y));
+                    } else {
+                        last_cursor_pos = None;
+                    }
+                    let idle_secs = hardware_idle.min((now - last_cursor_move_ts).max(0.0));
+
                     if tick_count % 4 == 0 {
                         let check_fs = {
                             let guard = rt.engine.lock().unwrap();
@@ -780,7 +816,7 @@ pub fn run() {
                         snap.today.stand_minutes,
                         snap.today.sit_minutes,
                     );
-                    if has_effects || emit_key != last_emit_key {
+                    if has_effects || emit_key != last_emit_key || tick_count % 20 == 0 {
                         last_emit_key = emit_key;
                         let _ = tick_handle.emit("state-updated", &snap);
                     }

@@ -1,18 +1,104 @@
 #[cfg(target_os = "macos")]
+fn iokit_hid_idle_secs() -> Option<f64> {
+    use std::ffi::c_void;
+
+    const UTF8_ENCODING: u32 = 0x0800_0100;
+    const CF_NUMBER_SINT64_TYPE: isize = 4;
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOServiceMatching(name: *const std::ffi::c_char) -> *mut c_void;
+        fn IOServiceGetMatchingService(main_port: u32, matching: *mut c_void) -> u32;
+        fn IORegistryEntryCreateCFProperty(
+            entry: u32,
+            key: *const c_void,
+            allocator: *const c_void,
+            options: u32,
+        ) -> *const c_void;
+        fn IOObjectRelease(object: u32) -> i32;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            c_str: *const std::ffi::c_char,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFGetTypeID(cf: *const c_void) -> usize;
+        fn CFNumberGetTypeID() -> usize;
+        fn CFNumberGetValue(
+            number: *const c_void,
+            the_type: isize,
+            value_ptr: *mut c_void,
+        ) -> bool;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    unsafe {
+        let matching = IOServiceMatching(c"IOHIDSystem".as_ptr());
+        if matching.is_null() {
+            return None;
+        }
+        let service = IOServiceGetMatchingService(0, matching);
+        if service == 0 {
+            return None;
+        }
+        let key = CFStringCreateWithCString(
+            std::ptr::null(),
+            c"HIDIdleTime".as_ptr(),
+            UTF8_ENCODING,
+        );
+        if key.is_null() {
+            IOObjectRelease(service);
+            return None;
+        }
+        let prop = IORegistryEntryCreateCFProperty(service, key, std::ptr::null(), 0);
+        let mut out: Option<f64> = None;
+        if !prop.is_null() {
+            if CFGetTypeID(prop) == CFNumberGetTypeID() {
+                let mut nanos: i64 = 0;
+                if CFNumberGetValue(
+                    prop,
+                    CF_NUMBER_SINT64_TYPE,
+                    (&mut nanos as *mut i64).cast::<c_void>(),
+                ) && nanos >= 0
+                {
+                    out = Some((nanos as f64) / 1_000_000_000.0);
+                }
+            }
+            CFRelease(prop);
+        }
+        CFRelease(key);
+        IOObjectRelease(service);
+        out.filter(|v| v.is_finite() && *v >= 0.0)
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn seconds_since_last_input() -> f64 {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
-        // CGEventSourceStateID: 0 = kCGEventSourceStateCombinedSessionState
+        // CGEventSourceStateID:
+        //   0 = kCGEventSourceStateCombinedSessionState
+        //   1 = kCGEventSourceStateHIDSystemState
         // CGEventType: u32::MAX = kCGAnyInputEventType
         fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
     }
 
-    let secs = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
-    if secs.is_finite() && secs >= 0.0 {
-        secs
-    } else {
-        0.0
+    let mut best: Option<f64> = iokit_hid_idle_secs();
+
+    for state_id in [1, 0] {
+        let secs = unsafe { CGEventSourceSecondsSinceLastEventType(state_id, u32::MAX) };
+        if secs.is_finite() && secs >= 0.0 {
+            best = Some(match best {
+                Some(prev) => prev.min(secs),
+                None => secs,
+            });
+        }
     }
+
+    best.unwrap_or(0.0)
 }
 
 #[cfg(target_os = "macos")]
@@ -62,4 +148,17 @@ pub fn seconds_since_last_input() -> f64 {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn is_left_mouse_down() -> bool {
     false
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iokit_hid_idle_reads_valid_duration() {
+        let reading = iokit_hid_idle_secs();
+        assert!(reading.is_some());
+        let val = reading.unwrap();
+        assert!(val.is_finite() && val >= 0.0);
+    }
 }

@@ -127,6 +127,12 @@ impl AppEngine {
         }
 
         let reset_threshold = self.away_reset_threshold_secs();
+        let prev_fs = self.fullscreen_busy;
+        self.away = idle_secs >= self.store.settings.idle_pause_minutes * 60.0;
+        self.fullscreen_busy = self.store.settings.pause_in_fullscreen && fullscreen_busy;
+        if prev_fs != self.fullscreen_busy && self.store.settings.show_mini_bar {
+            effects.push(SideEffect::SyncMiniBar);
+        }
 
         // 合盖休眠 / 长时间挂起回来：这段时间不算久坐，超过阈值则直接开启新一轮
         if dt_secs > 30.0 {
@@ -170,13 +176,6 @@ impl AppEngine {
                 }
             }
             return effects;
-        }
-
-        let prev_fs = self.fullscreen_busy;
-        self.away = idle_secs >= self.store.settings.idle_pause_minutes * 60.0;
-        self.fullscreen_busy = self.store.settings.pause_in_fullscreen && fullscreen_busy;
-        if prev_fs != self.fullscreen_busy && self.store.settings.show_mini_bar {
-            effects.push(SideEffect::SyncMiniBar);
         }
 
         if self.phase == Phase::Suspended {
@@ -1369,5 +1368,19 @@ mod tests {
         assert!(!engine.store.settings.pet_edge_auto_hide);
         assert!(fx.contains(&SideEffect::SyncMiniBar));
         assert!(fx.contains(&SideEffect::Persist));
+    }
+
+    #[test]
+    fn sleep_wake_with_input_clears_away_immediately() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.idle_pause_minutes = 2.0;
+        engine.work_elapsed = 300.0;
+
+        engine.tick(1001.0, 1.0, 150.0, false, test_date());
+        assert!(engine.away);
+
+        // Sleep / suspension gap (>30s) followed by active input clears away immediately
+        engine.tick(1046.0, 45.0, 0.2, false, test_date());
+        assert!(!engine.away);
     }
 }

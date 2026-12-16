@@ -708,6 +708,12 @@ fn cursor_in_monitor_coords(app: &AppHandle, wa: WorkAreaBounds) -> Option<(f64,
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PetDockStepResult {
+    pub persisted: Option<(PetDockEdge, MiniBarPosition)>,
+    pub expanded: bool,
+}
+
 pub fn step_pet_dock_watcher(
     app: &AppHandle,
     auto_hide: bool,
@@ -715,11 +721,14 @@ pub fn step_pet_dock_watcher(
     pet_visible: bool,
     is_mouse_down: bool,
     tracker: &WindowTracker,
-) -> Option<(PetDockEdge, MiniBarPosition)> {
+) -> PetDockStepResult {
+    let mut result = PetDockStepResult::default();
     if !pet_visible || !tracker.minibar_ready.load(Ordering::SeqCst) {
-        return None;
+        return result;
     }
-    let w = app.get_webview_window("minibar")?;
+    let Some(w) = app.get_webview_window("minibar") else {
+        return result;
+    };
     let now = Instant::now();
 
     // 1. Finalize active drag when left mouse button is released and move settled
@@ -805,13 +814,14 @@ pub fn step_pet_dock_watcher(
             dock.work_area = Some(wa);
         }
         emit_pet_dock_state(app, tracker);
-        return Some((
+        result.persisted = Some((
             new_edge,
             MiniBarPosition {
                 x: snapped_x,
                 y: snapped_y,
             },
         ));
+        return result;
     }
 
     // 2. Check edge auto-hide / peek / expand state
@@ -833,7 +843,7 @@ pub fn step_pet_dock_watcher(
         snapshot;
 
     if dragging {
-        return None;
+        return result;
     }
 
     if !auto_hide {
@@ -850,15 +860,18 @@ pub fn step_pet_dock_watcher(
                 dock.collapse_pending_since = None;
             }
             emit_pet_dock_state(app, tracker);
+            if tucked {
+                result.expanded = true;
+            }
         }
-        return None;
+        return result;
     }
 
     if edge == PetDockEdge::None {
-        return None;
+        return result;
     }
     let Some(wa) = wa_opt else {
-        return None;
+        return result;
     };
 
     if force_expanded || menu_open {
@@ -872,12 +885,13 @@ pub fn step_pet_dock_watcher(
                 dock.collapse_pending_since = None;
             }
             emit_pet_dock_state(app, tracker);
+            result.expanded = true;
         } else {
             let mut dock = tracker.pet_dock.lock().unwrap();
             dock.leave_since = None;
             dock.collapse_pending_since = None;
         }
-        return None;
+        return result;
     }
 
     if tucked {
@@ -911,6 +925,7 @@ pub fn step_pet_dock_watcher(
                 dock.leave_since = None;
             }
             emit_pet_dock_state(app, tracker);
+            result.expanded = true;
         } else if let Some(since) = collapse_pending_since {
             if now.duration_since(since) >= Duration::from_millis(190) {
                 set_minibar_bounds_programmatic(&w, tracker, p_pos, p_size, wa.scale);
@@ -951,7 +966,7 @@ pub fn step_pet_dock_watcher(
         }
     }
 
-    None
+    result
 }
 
 pub fn show_prompt(app: &AppHandle, pet_visible: bool, tracker: &WindowTracker) {
