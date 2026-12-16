@@ -172,8 +172,12 @@ impl AppEngine {
             return effects;
         }
 
+        let prev_fs = self.fullscreen_busy;
         self.away = idle_secs >= self.store.settings.idle_pause_minutes * 60.0;
         self.fullscreen_busy = self.store.settings.pause_in_fullscreen && fullscreen_busy;
+        if prev_fs != self.fullscreen_busy && self.store.settings.show_mini_bar {
+            effects.push(SideEffect::SyncMiniBar);
+        }
 
         if self.phase == Phase::Suspended {
             if let Some(until) = self.store.suspend_until_ts {
@@ -617,8 +621,26 @@ impl AppEngine {
         }
     }
 
+    pub fn toggle_stand_sit(&mut self, now_ts: f64, today: NaiveDate) -> Vec<SideEffect> {
+        match self.phase {
+            Phase::Working | Phase::Prompted | Phase::Paused => self.start_standing(now_ts, today),
+            Phase::Standing => self.confirm_sit_down(now_ts, today),
+            Phase::Idle | Phase::Suspended => Vec::new(),
+        }
+    }
+
+    pub fn set_use_custom_pet(&mut self, enabled: bool) -> Vec<SideEffect> {
+        if self.store.settings.use_custom_pet == enabled {
+            return Vec::new();
+        }
+        self.store.settings.use_custom_pet = enabled;
+        vec![SideEffect::Persist]
+    }
+
     pub fn update_settings(&mut self, next: SettingsData, now_ts: f64) -> Vec<SideEffect> {
         let prev_mini_bar = self.store.settings.show_mini_bar;
+        let prev_edge_auto_hide = self.store.settings.pet_edge_auto_hide;
+        let prev_fs = self.fullscreen_busy;
         let prev_theme = self.store.settings.theme;
         let prev_lang = self.store.settings.language;
         self.store.settings = SettingsData {
@@ -629,6 +651,8 @@ impl AppEngine {
             pause_in_fullscreen: next.pause_in_fullscreen,
             play_sound: next.play_sound,
             show_mini_bar: next.show_mini_bar,
+            pet_edge_auto_hide: next.pet_edge_auto_hide,
+            use_custom_pet: next.use_custom_pet,
             use_notification: next.use_notification,
             theme: next.theme,
             language: next.language,
@@ -639,7 +663,10 @@ impl AppEngine {
         }
 
         let mut effects = vec![SideEffect::Persist];
-        if prev_mini_bar != self.store.settings.show_mini_bar {
+        if prev_mini_bar != self.store.settings.show_mini_bar
+            || prev_edge_auto_hide != self.store.settings.pet_edge_auto_hide
+            || (prev_fs != self.fullscreen_busy && self.store.settings.show_mini_bar)
+        {
             effects.push(SideEffect::SyncMiniBar);
         }
         if prev_theme != self.store.settings.theme {
@@ -1310,5 +1337,37 @@ mod tests {
         let fx_after = engine.tick(1006.0, 1.0, 0.0, false, test_date());
         assert_eq!(engine.phase, Phase::Prompted);
         assert!(fx_after.contains(&SideEffect::ShowPrompt));
+    }
+
+    #[test]
+    fn fullscreen_syncs_pet_visibility_on_enter_and_exit() {
+        let mut engine = new_engine(1000.0);
+        assert!(engine.store.settings.show_mini_bar);
+        assert!(engine.store.settings.pause_in_fullscreen);
+
+        let fx_enter = engine.tick(1002.0, 2.0, 0.0, true, test_date());
+        assert!(engine.fullscreen_busy);
+        assert!(fx_enter.contains(&SideEffect::SyncMiniBar));
+
+        // Staying in fullscreen does not spam SyncMiniBar
+        let fx_stay = engine.tick(1004.0, 2.0, 0.0, true, test_date());
+        assert!(!fx_stay.contains(&SideEffect::SyncMiniBar));
+
+        let fx_exit = engine.tick(1006.0, 2.0, 0.0, false, test_date());
+        assert!(!engine.fullscreen_busy);
+        assert!(fx_exit.contains(&SideEffect::SyncMiniBar));
+    }
+
+    #[test]
+    fn pet_edge_auto_hide_setting_persists_and_syncs() {
+        let mut engine = new_engine(1000.0);
+        assert!(engine.store.settings.pet_edge_auto_hide);
+
+        let mut next = engine.store.settings.clone();
+        next.pet_edge_auto_hide = false;
+        let fx = engine.update_settings(next, 1000.0);
+        assert!(!engine.store.settings.pet_edge_auto_hide);
+        assert!(fx.contains(&SideEffect::SyncMiniBar));
+        assert!(fx.contains(&SideEffect::Persist));
     }
 }

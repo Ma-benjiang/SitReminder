@@ -1,6 +1,6 @@
 [package]
 name = "sit-reminder"
-version = "2.0.0"
+version = "3.0.0"
 description = "Cross-platform posture and standing desk reminder in Linear design style"
 authors = ["jun"]
 edition = "2021"

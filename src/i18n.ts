@@ -25,7 +25,7 @@ export interface Messages {
     resumeDndTooltip: string;
     startTooltip: string;
     menuTooltip: string;
-    bodyTooltip: (summary: string) => string;
+    petTooltip: (summary: string, shortcut: string) => string;
   };
   prompt: {
     eyebrowLive: string;
@@ -106,6 +106,16 @@ export interface Messages {
     useNotificationLabel: string;
     useNotificationDesc: string;
     showMiniBarLabel: string;
+    showMiniBarDesc: string;
+    petEdgeAutoHideLabel: string;
+    petEdgeAutoHideDesc: string;
+    petSpriteLabel: string;
+    petSpriteDefaultName: string;
+    petSpriteCustomName: string;
+    petSpriteHint: string;
+    petImportButton: string;
+    petResetButton: string;
+    petImportError: string;
     autostartLabel: string;
     shortcutLabel: string;
     shortcutConflict: string;
@@ -210,10 +220,10 @@ const MESSAGES: Record<Language, Messages> = {
       resumeDndTooltip: "结束免打扰并恢复提醒",
       startTooltip: "开始计时",
       menuTooltip: "打开菜单",
-      bodyTooltip: (summary) =>
+      petTooltip: (summary, sc) =>
         summary
-          ? `${summary} · 拖动移动位置，点击打开菜单`
-          : "拖动移动位置，点击打开菜单",
+          ? `${summary} · 拖动可贴边吸附，双击切换站立/坐下（${sc}）`
+          : "拖动可贴边吸附，右键打开菜单",
     },
     prompt: {
       eyebrowLive: "站立提醒",
@@ -295,7 +305,17 @@ const MESSAGES: Record<Language, Messages> = {
       playSoundLabel: "提醒时播放提示音",
       useNotificationLabel: "启用系统通知横幅",
       useNotificationDesc: "关闭上方提醒卡片时，改用系统通知横幅提醒站立与坐下",
-      showMiniBarLabel: "显示桌面悬浮窗",
+      showMiniBarLabel: "显示桌面桌宠",
+      showMiniBarDesc: "可拖动到屏幕左右边缘自动吸附隐藏，悬停滑出",
+      petEdgeAutoHideLabel: "屏幕边缘自动隐藏",
+      petEdgeAutoHideDesc: "贴靠屏幕左右边后仅露出半身，鼠标移到边缘时平滑探出",
+      petSpriteLabel: "桌宠形象",
+      petSpriteDefaultName: "Linear 极简小助手",
+      petSpriteCustomName: "自定义 8×7 精灵图",
+      petSpriteHint: "支持 8×7 网格 PNG / JPG（自动抠除 #ff00ff 品红背景）",
+      petImportButton: "导入精灵图",
+      petResetButton: "恢复默认",
+      petImportError: "未能导入该图片，请确认是有效的 8×7 精灵图（至少 64×64）。",
       autostartLabel: "开机自动启动",
       shortcutLabel: "站立 / 坐下快捷键",
       shortcutConflict: "已被占用",
@@ -331,12 +351,12 @@ const MESSAGES: Record<Language, Messages> = {
       shortcutCardTitle: "全局快捷键切换",
       shortcutCardDesc: (sc) =>
         `工作时随时按下 ${sc} 即可在「开始站立」与「确认坐下」间快速切换。`,
-      trayCardTitleMac: "顶部菜单栏 & 桌面悬浮窗",
+      trayCardTitleMac: "顶部菜单栏 & 桌面桌宠",
       trayCardDescMac:
-        "菜单栏图标常驻显示当前状态，可点击查看统计、开启免打扰或切换浅/深色外观；悬浮窗可任意拖动位置。",
-      trayCardTitleWin: "系统托盘 & 桌面悬浮窗",
+        "菜单栏常驻当前状态；桌面桌宠支持任意拖动、贴边自动隐藏与悬停探出，双击即可切换站立/坐下。",
+      trayCardTitleWin: "系统托盘 & 桌面桌宠",
       trayCardDescWin:
-        "点击右下角托盘图标可打开菜单、查看统计或开启免打扰；悬浮窗支持任意拖动并记住屏幕位置。",
+        "点击右下角托盘图标打开菜单与统计；桌面桌宠支持贴边自动隐藏、悬停探出与双击切换站立/坐下。",
       previewCardTitle: "先试看一次提醒效果",
       previewCardDesc: "预览不会影响正式计时与今日统计。",
       skip: "跳过，按默认开始",
@@ -372,10 +392,10 @@ const MESSAGES: Record<Language, Messages> = {
       resumeDndTooltip: "End quiet mode & resume reminders",
       startTooltip: "Start timer",
       menuTooltip: "Open menu",
-      bodyTooltip: (summary) =>
+      petTooltip: (summary, sc) =>
         summary
-          ? `${summary} · Drag to move, click for menu`
-          : "Drag to move, click for menu",
+          ? `${summary} · Drag to edge to auto-hide, double-click to stand/sit (${sc})`
+          : "Drag to edge to auto-hide, right-click for menu",
     },
     prompt: {
       eyebrowLive: "STAND REMINDER",
@@ -459,7 +479,17 @@ const MESSAGES: Record<Language, Messages> = {
       useNotificationLabel: "System notifications",
       useNotificationDesc:
         "Used as fallback for reminders when the corner card is off",
-      showMiniBarLabel: "Show floating bar",
+      showMiniBarLabel: "Show desktop pet",
+      showMiniBarDesc: "Drag to left or right screen edge to auto-hide; hover to peek out",
+      petEdgeAutoHideLabel: "Auto-hide at screen edge",
+      petEdgeAutoHideDesc: "Tucks into left/right edge when idle and glides out on hover",
+      petSpriteLabel: "Pet sprite",
+      petSpriteDefaultName: "Linear Companion Bot",
+      petSpriteCustomName: "Custom 8×7 sprite",
+      petSpriteHint: "Supports 8×7 grid PNG / JPG (auto chroma-keys #ff00ff)",
+      petImportButton: "Import sprite",
+      petResetButton: "Reset",
+      petImportError: "Couldn't import image. Please choose a valid 8×7 sprite image (min 64×64).",
       autostartLabel: "Launch at login",
       shortcutLabel: "Stand / sit shortcut",
       shortcutConflict: "Conflict",
@@ -499,12 +529,12 @@ const MESSAGES: Record<Language, Messages> = {
       shortcutCardTitle: "Global keyboard shortcut",
       shortcutCardDesc: (sc) =>
         `Press ${sc} anytime to switch between standing and sitting down without leaving your app.`,
-      trayCardTitleMac: "Menu bar & floating capsule",
+      trayCardTitleMac: "Menu bar & desktop pet",
       trayCardDescMac:
-        "Your menu bar shows live status at a glance; drag the floating capsule anywhere on screen.",
-      trayCardTitleWin: "System tray & floating capsule",
+        "Menu bar keeps live status at a glance; drag the desktop pet to screen edges to auto-hide, hover to peek out, or double-click to stand/sit.",
+      trayCardTitleWin: "System tray & desktop pet",
       trayCardDescWin:
-        "Click the bottom-right tray icon for stats or quiet mode; drag the floating capsule anywhere.",
+        "Click the tray icon for stats or quiet mode; drag the desktop pet to screen edges to auto-hide, hover to peek out, or double-click to stand/sit.",
       previewCardTitle: "Preview the reminder card",
       previewCardDesc: "Safe preview — does not alter active timers or stats.",
       skip: "Skip with defaults",

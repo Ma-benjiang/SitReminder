@@ -275,9 +275,21 @@ button:focus-visible {
   animation: overlay-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.pet-stage {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pet-pill {
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .overlay-enter {
     animation: none;
+  }
+  .pet-stage,
+  .pet-pill {
+    transition: none;
   }
 }
 

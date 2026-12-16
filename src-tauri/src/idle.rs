@@ -15,6 +15,18 @@ pub fn seconds_since_last_input() -> f64 {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn is_left_mouse_down() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        // CGEventSourceStateID: 0 = kCGEventSourceStateCombinedSessionState
+        // CGMouseButton: 0 = kCGMouseButtonLeft
+        fn CGEventSourceButtonState(state_id: i32, button: u32) -> u8;
+    }
+
+    unsafe { CGEventSourceButtonState(0, 0) != 0 }
+}
+
 #[cfg(target_os = "windows")]
 pub fn seconds_since_last_input() -> f64 {
     use std::mem::size_of;
@@ -35,7 +47,19 @@ pub fn seconds_since_last_input() -> f64 {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub fn is_left_mouse_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+
+    unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 }
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn seconds_since_last_input() -> f64 {
     0.0
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn is_left_mouse_down() -> bool {
+    false
 }

@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import { MiniBarView } from "./views/MiniBarView";
+import { PetWidgetView } from "./views/PetWidgetView";
 import { StandPromptView } from "./views/StandPromptView";
 import { ToastView } from "./views/ToastView";
 import { StatsView } from "./views/StatsView";
@@ -24,7 +24,7 @@ applyTheme(initialTheme);
 function RootView() {
   switch (view) {
     case "minibar":
-      return <MiniBarView />;
+      return <PetWidgetView />;
     case "prompt":
       return <StandPromptView />;
     case "toast":

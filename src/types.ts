@@ -8,6 +8,13 @@ export type Phase =
 
 export type ThemeMode = "system" | "dark" | "light";
 export type Language = "zh" | "en";
+export type PetDockEdge = "none" | "left" | "right";
+
+export interface PetDockState {
+  edge: PetDockEdge;
+  tucked: boolean;
+  dragging: boolean;
+}
 
 export interface SettingsData {
   workMinutes: number;
@@ -17,6 +24,8 @@ export interface SettingsData {
   pauseInFullscreen: boolean;
   playSound: boolean;
   showMiniBar: boolean;
+  petEdgeAutoHide: boolean;
+  useCustomPet: boolean;
   useNotification: boolean;
   theme: ThemeMode;
   language: Language;

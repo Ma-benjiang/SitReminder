@@ -1,5 +1,6 @@
+import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { BarChart3, Globe } from "lucide-react";
+import { BarChart3, Globe, RotateCcw, Upload } from "lucide-react";
 import {
   Divider,
   SegmentedRow,
@@ -7,12 +8,19 @@ import {
   ToggleRow,
   themeOptions,
 } from "../components/FormRows";
+import { SpriteCanvas } from "../components/SpriteCanvas";
 import { useAppState } from "../hooks/useAppState";
+import { usePetSprite } from "../hooks/usePetSprite";
 import { getMessages } from "../i18n";
 import type { Language, SettingsData, ThemeMode } from "../types";
+import { fileToNormalizedPngBytes } from "../utils/chromaKey";
 
 export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   const snap = useAppState();
+  const sheet = usePetSprite(snap?.settings.useCustomPet ?? false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const lang = snap?.settings.language ?? "zh";
   const m = getMessages(lang).settings;
@@ -30,15 +38,44 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
     invoke("update_settings", { settings: next }).catch(console.error);
   };
 
+  const handleImportClick = () => {
+    setImportError(null);
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImportError(null);
+    setImporting(true);
+    try {
+      const pngBytes = await fileToNormalizedPngBytes(file);
+      await invoke("import_custom_pet_sprite", {
+        pngBytes: Array.from(pngBytes),
+      });
+    } catch (err) {
+      console.error("Failed to import custom pet sprite:", err);
+      setImportError(m.petImportError);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleResetSprite = () => {
+    setImportError(null);
+    invoke("reset_custom_pet_sprite").catch(console.error);
+  };
+
   return (
     <div
       style={{
         minHeight: embedded ? "auto" : "100vh",
         background: "var(--canvas)",
-        padding: embedded ? "8px 20px 8px" : "14px 20px 14px",
+        padding: embedded ? "6px 20px 8px" : "12px 20px 12px",
         display: "flex",
         flexDirection: "column",
-        gap: embedded ? 7 : 9,
+        gap: embedded ? 6 : 8,
       }}
     >
       {/* Header */}
@@ -128,7 +165,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
         />
       </div>
 
-      {/* Group 2: Appearance, Language, Notifications & Behavior */}
+      {/* Group 2: Appearance, Language, Notifications, Pet & Startup */}
       <div className="card" style={{ overflow: "hidden" }}>
         <SegmentedRow<ThemeMode>
           label={m.themeLabel}
@@ -183,9 +220,151 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
         <Divider />
         <ToggleRow
           label={m.showMiniBarLabel}
+          description={m.showMiniBarDesc}
           checked={snap.settings.showMiniBar}
           onChange={(checked) => updateSettings({ showMiniBar: checked })}
         />
+        {snap.settings.showMiniBar && (
+          <>
+            <Divider />
+            <ToggleRow
+              label={m.petEdgeAutoHideLabel}
+              description={m.petEdgeAutoHideDesc}
+              checked={snap.settings.petEdgeAutoHide}
+              onChange={(checked) =>
+                updateSettings({ petEdgeAutoHide: checked })
+              }
+            />
+            <Divider />
+            <div style={{ padding: "7px 14px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    minWidth: 0,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: "var(--rounded-md)",
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--hairline)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <SpriteCanvas sheet={sheet} row={4} fps={6} size={32} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        color: "var(--ink)",
+                        lineHeight: 1.3,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <span>{m.petSpriteLabel}</span>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          color: "var(--ink-subtle)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        ·{" "}
+                        {snap.settings.useCustomPet
+                          ? m.petSpriteCustomName
+                          : m.petSpriteDefaultName}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        marginTop: 2,
+                        fontSize: 11,
+                        color: "var(--ink-subtle)",
+                        lineHeight: 1.3,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {m.petSpriteHint}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    flexShrink: 0,
+                  }}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    style={{ display: "none" }}
+                    onChange={handleFileChange}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={importing}
+                    onClick={handleImportClick}
+                    style={{ height: 26, padding: "0 9px", fontSize: 11.5 }}
+                  >
+                    <Upload size={11.5} strokeWidth={1.8} />
+                    <span>{m.petImportButton}</span>
+                  </button>
+                  {snap.settings.useCustomPet && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={handleResetSprite}
+                      title={m.petResetButton}
+                      style={{ height: 26, padding: "0 9px", fontSize: 11.5 }}
+                    >
+                      <RotateCcw size={11.5} strokeWidth={1.8} />
+                      <span>{m.petResetButton}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              {importError && (
+                <div
+                  style={{
+                    marginTop: 5,
+                    fontSize: 11,
+                    color: "var(--primary-hover)",
+                    lineHeight: 1.35,
+                  }}
+                >
+                  {importError}
+                </div>
+              )}
+            </div>
+          </>
+        )}
         <Divider />
         <ToggleRow
           label={m.autostartLabel}

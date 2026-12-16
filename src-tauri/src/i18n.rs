@@ -104,9 +104,9 @@ pub fn start_standing_title(lang: Language) -> String {
 
 pub fn start_standing_body(shortcut: &str, lang: Language) -> String {
     match lang {
-        Language::Zh => format!("坐下时点击悬浮窗“坐下了”或按 {shortcut} 结束本轮。"),
+        Language::Zh => format!("坐下时双击桌宠、右键点击或按 {shortcut} 结束本轮。"),
         Language::En => {
-            format!("Click “Sit down” on the floating bar or press {shortcut} when seated.")
+            format!("Double-click the desktop pet, right-click it, or press {shortcut} when seated.")
         }
     }
 }
@@ -128,10 +128,10 @@ pub fn prompt_sit_down_toast_title(lang: Language) -> String {
 pub fn prompt_sit_down_body(stood_minutes: u32, next_minutes: u32, shortcut: &str, lang: Language) -> String {
     match lang {
         Language::Zh => format!(
-            "本轮已站 {stood_minutes} 分钟，坐下时点击悬浮窗或按 {shortcut} 开启下一轮 {next_minutes} 分钟。"
+            "本轮已站 {stood_minutes} 分钟，坐下时双击桌宠或按 {shortcut} 开启下一轮 {next_minutes} 分钟。"
         ),
         Language::En => format!(
-            "Stood for {stood_minutes} min. Click the floating bar or press {shortcut} for a {next_minutes}-min round."
+            "Stood for {stood_minutes} min. Double-click the desktop pet or press {shortcut} for a {next_minutes}-min round."
         ),
     }
 }
@@ -499,7 +499,7 @@ pub fn menu_strings(snap: &UiSnapshot) -> MenuStrings {
                 "今日：站立 {} 次 · 共 {} 分钟",
                 snap.today.rounds, snap.today.stand_minutes
             ),
-            show_minibar: "显示桌面悬浮窗",
+            show_minibar: "显示桌面桌宠",
             theme_menu: "外观模式",
             theme_system: "跟随系统",
             theme_dark: "深色",
@@ -532,7 +532,7 @@ pub fn menu_strings(snap: &UiSnapshot) -> MenuStrings {
                 "Today: {} stands · {} min",
                 snap.today.rounds, snap.today.stand_minutes
             ),
-            show_minibar: "Show floating bar",
+            show_minibar: "Show desktop pet",
             theme_menu: "Appearance",
             theme_system: "Match System",
             theme_dark: "Dark",

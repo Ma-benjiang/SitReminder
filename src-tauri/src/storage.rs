@@ -4,9 +4,49 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const DATA_FILE_NAME: &str = "sitreminder-data.json";
+const CUSTOM_PET_FILE_NAME: &str = "custom-pet-sprite.png";
+const MAX_CUSTOM_PET_BYTES: usize = 16 * 1024 * 1024;
+const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 
 pub fn data_file_path(config_dir: &Path) -> PathBuf {
     config_dir.join(DATA_FILE_NAME)
+}
+
+pub fn custom_pet_path(config_dir: &Path) -> PathBuf {
+    config_dir.join(CUSTOM_PET_FILE_NAME)
+}
+
+pub fn save_custom_pet_bytes(config_dir: &Path, bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err("Custom sprite file is empty".into());
+    }
+    if bytes.len() > MAX_CUSTOM_PET_BYTES {
+        return Err("Custom sprite exceeds 16 MB limit".into());
+    }
+    if bytes.len() < PNG_SIGNATURE.len() || bytes[..PNG_SIGNATURE.len()] != PNG_SIGNATURE {
+        return Err("Custom sprite must be a valid PNG stream".into());
+    }
+    fs::create_dir_all(config_dir).map_err(|e| format!("create config dir failed: {e}"))?;
+    let path = custom_pet_path(config_dir);
+    let tmp = config_dir.join(format!("{CUSTOM_PET_FILE_NAME}.tmp"));
+    fs::write(&tmp, bytes).map_err(|e| format!("write tmp sprite failed: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("rename tmp sprite failed: {e}"))?;
+    Ok(())
+}
+
+pub fn load_custom_pet_bytes(config_dir: &Path) -> Option<Vec<u8>> {
+    let path = custom_pet_path(config_dir);
+    let bytes = fs::read(path).ok()?;
+    if bytes.len() >= PNG_SIGNATURE.len() && bytes[..PNG_SIGNATURE.len()] == PNG_SIGNATURE {
+        Some(bytes)
+    } else {
+        None
+    }
+}
+
+pub fn delete_custom_pet(config_dir: &Path) {
+    let path = custom_pet_path(config_dir);
+    let _ = fs::remove_file(path);
 }
 
 pub fn load_store(config_dir: &Path) -> PersistedStore {
@@ -116,4 +156,67 @@ pub fn active_days_last(store: &PersistedStore, today: NaiveDate, count: i64) ->
                     .unwrap_or(false)
         })
         .count() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::PetDockEdge;
+
+    #[test]
+    fn custom_pet_storage_roundtrip_and_png_validation() {
+        let unique = format!(
+            "sitreminder-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let _ = fs::remove_dir_all(&dir);
+
+        // Reject invalid non-PNG payloads
+        assert!(save_custom_pet_bytes(&dir, b"").is_err());
+        assert!(save_custom_pet_bytes(&dir, b"not-a-png-stream").is_err());
+
+        // Valid PNG header roundtrip
+        let mut valid_png = PNG_SIGNATURE.to_vec();
+        valid_png.extend_from_slice(&[0, 0, 0, 13, b'I', b'H', b'D', b'R']);
+        assert!(save_custom_pet_bytes(&dir, &valid_png).is_ok());
+        assert_eq!(load_custom_pet_bytes(&dir).as_deref(), Some(valid_png.as_slice()));
+
+        delete_custom_pet(&dir);
+        assert!(load_custom_pet_bytes(&dir).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v2_persisted_store_migrates_cleanly_to_v3() {
+        let v2_json = r#"{
+          "onboardingCompleted": true,
+          "settings": {
+            "workMinutes": 45,
+            "standMinutes": 12,
+            "idlePauseMinutes": 3,
+            "showOverlay": true,
+            "pauseInFullscreen": true,
+            "playSound": false,
+            "showMiniBar": true,
+            "useNotification": true,
+            "theme": "dark",
+            "language": "en"
+          },
+          "miniBarPos": { "x": 1200, "y": 700 },
+          "days": {}
+        }"#;
+
+        let migrated: PersistedStore = serde_json::from_str(v2_json).unwrap();
+        assert!(migrated.onboarding_completed);
+        assert_eq!(migrated.settings.work_minutes, 45.0);
+        assert!(migrated.settings.show_mini_bar);
+        assert!(migrated.settings.pet_edge_auto_hide);
+        assert!(!migrated.settings.use_custom_pet);
+        assert_eq!(migrated.pet_dock_edge, PetDockEdge::None);
+    }
 }

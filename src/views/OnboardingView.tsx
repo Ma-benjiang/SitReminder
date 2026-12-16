@@ -306,6 +306,7 @@ export function OnboardingView({
             <div className="card" style={{ overflow: "hidden" }}>
               <ToggleRow
                 label={s.showMiniBarLabel}
+                description={s.showMiniBarDesc}
                 checked={snap.settings.showMiniBar}
                 onChange={(checked) => updateSettings({ showMiniBar: checked })}
               />

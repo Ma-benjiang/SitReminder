@@ -29,6 +29,23 @@ pub enum Language {
     En,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PetDockEdge {
+    #[default]
+    None,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetDockStatePayload {
+    pub edge: PetDockEdge,
+    pub tucked: bool,
+    pub dragging: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(default)]
@@ -40,6 +57,8 @@ pub struct SettingsData {
     pub pause_in_fullscreen: bool,
     pub play_sound: bool,
     pub show_mini_bar: bool,
+    pub pet_edge_auto_hide: bool,
+    pub use_custom_pet: bool,
     pub use_notification: bool,
     pub theme: ThemeMode,
     pub language: Language,
@@ -55,6 +74,8 @@ impl Default for SettingsData {
             pause_in_fullscreen: true,
             play_sound: true,
             show_mini_bar: true,
+            pet_edge_auto_hide: true,
+            use_custom_pet: false,
             use_notification: true,
             theme: ThemeMode::System,
             language: Language::Zh,
@@ -91,6 +112,7 @@ pub struct PersistedStore {
     pub suspended_remaining: f64,
     pub suspend_from_prompted: bool,
     pub mini_bar_pos: Option<MiniBarPosition>,
+    pub pet_dock_edge: PetDockEdge,
     pub days: BTreeMap<String, DailyRecord>,
 }
 
