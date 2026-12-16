@@ -81,10 +81,3 @@ export interface ToastPayload {
   seconds: number;
   variant: "primary" | "success" | "muted";
 }
-
-export type PromptAnchorMode = "standalone" | "bubbleLeft" | "bubbleRight";
-
-export interface PromptPlacement {
-  mode: PromptAnchorMode;
-  tailY: number;
-}

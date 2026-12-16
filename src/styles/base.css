@@ -271,25 +271,42 @@ button:focus-visible {
   }
 }
 
-@keyframes bubble-in-left {
+@keyframes banner-slide-in {
   from {
     opacity: 0;
-    transform: translateX(6px) scale(0.98);
+    transform: translateX(26px);
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translateX(0);
   }
 }
 
-@keyframes bubble-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(-6px) scale(0.98);
+@keyframes banner-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
   }
-  to {
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(3px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes banner-pulse-dot {
+  0%,
+  100% {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.85);
   }
 }
 
@@ -297,12 +314,16 @@ button:focus-visible {
   animation: overlay-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.bubble-enter-left {
-  animation: bubble-in-left 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+.banner-enter {
+  animation: banner-slide-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.bubble-enter-right {
-  animation: bubble-in-right 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+.banner-nudging {
+  animation: banner-nudge 420ms ease-in-out;
+}
+
+.banner-pulse-dot {
+  animation: banner-pulse-dot 2.2s ease-in-out infinite;
 }
 
 .pet-stage {
@@ -315,8 +336,9 @@ button:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .overlay-enter,
-  .bubble-enter-left,
-  .bubble-enter-right {
+  .banner-enter,
+  .banner-nudging,
+  .banner-pulse-dot {
     animation: none;
   }
   .pet-stage,

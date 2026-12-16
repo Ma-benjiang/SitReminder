@@ -46,22 +46,6 @@ pub struct PetDockStatePayload {
     pub dragging: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PromptAnchorMode {
-    #[default]
-    Standalone,
-    BubbleLeft,
-    BubbleRight,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PromptPlacementPayload {
-    pub mode: PromptAnchorMode,
-    pub tail_y: i32,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(default)]

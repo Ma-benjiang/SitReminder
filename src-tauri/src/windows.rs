@@ -1,8 +1,5 @@
 use crate::i18n;
-use crate::model::{
-    Language, MiniBarPosition, PetDockEdge, PetDockStatePayload, PromptAnchorMode,
-    PromptPlacementPayload, ThemeMode, ToastPayload,
-};
+use crate::model::{Language, MiniBarPosition, PetDockEdge, PetDockStatePayload, ThemeMode, ToastPayload};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -20,14 +17,16 @@ pub const PET_PEEK_H: f64 = 104.0;
 pub const SNAP_THRESHOLD: f64 = 22.0;
 pub const UNDOCK_THRESHOLD: f64 = 32.0;
 
-pub const PROMPT_BUBBLE_W: f64 = 336.0;
-pub const PROMPT_BUBBLE_H: f64 = 148.0;
-pub const PROMPT_STANDALONE_W: f64 = 384.0;
-pub const PROMPT_STANDALONE_H: f64 = 148.0;
+pub const PROMPT_W: f64 = 416.0;
+pub const PROMPT_H: f64 = 176.0;
 pub const TOAST_W: f64 = 352.0;
 pub const TOAST_H: f64 = 76.0;
 pub const MAIN_W: f64 = 500.0;
 pub const MAIN_H: f64 = 784.0;
+
+const OVERLAY_LEVEL_PET: isize = 25;
+const OVERLAY_LEVEL_PROMPT: isize = 26;
+const OVERLAY_LEVEL_TOAST: isize = 27;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WorkAreaBounds {
@@ -59,7 +58,6 @@ pub struct WindowTracker {
     pub toast_seq: AtomicU64,
     pub minibar_ready: AtomicBool,
     pub prompt_visible: AtomicBool,
-    pub latest_prompt_placement: Mutex<PromptPlacementPayload>,
     pub pet_dock: Mutex<PetDockRuntime>,
 }
 
@@ -70,10 +68,6 @@ impl Default for WindowTracker {
             toast_seq: AtomicU64::new(0),
             minibar_ready: AtomicBool::new(false),
             prompt_visible: AtomicBool::new(false),
-            latest_prompt_placement: Mutex::new(PromptPlacementPayload {
-                mode: PromptAnchorMode::Standalone,
-                tail_y: 74,
-            }),
             pet_dock: Mutex::new(PetDockRuntime::default()),
         }
     }
@@ -190,57 +184,74 @@ pub fn evaluate_edge_dock(
     }
 }
 
-pub fn compute_prompt_bubble_placement(
-    pet_x: i32,
-    pet_y: i32,
-    pet_w: i32,
-    pet_h: i32,
-    pet_edge: PetDockEdge,
+pub fn compute_top_right_bounds(
     wa_x: i32,
     wa_y: i32,
     wa_w: i32,
-    wa_h: i32,
     scale: f64,
-) -> (PromptAnchorMode, i32, i32, i32) {
-    let bw = (PROMPT_BUBBLE_W * scale).round() as i32;
-    let bh = (PROMPT_BUBBLE_H * scale).round() as i32;
-    let pad = (10.0 * scale).round() as i32;
-    let overlap = (16.0 * scale).round() as i32;
+    logical_w: f64,
+    logical_h: f64,
+    right_margin: f64,
+    top_margin: f64,
+) -> (i32, i32, u32, u32) {
+    let phys_w = (logical_w * scale).round() as i32;
+    let phys_h = (logical_h * scale).round() as i32;
+    let mx = (right_margin * scale).round() as i32;
+    let my = (top_margin * scale).round() as i32;
+    let x = (wa_x + wa_w - phys_w - mx).max(wa_x);
+    let y = wa_y + my;
+    (x, y, phys_w as u32, phys_h as u32)
+}
 
-    let mode = match pet_edge {
-        PetDockEdge::Right => PromptAnchorMode::BubbleLeft,
-        PetDockEdge::Left => PromptAnchorMode::BubbleRight,
-        PetDockEdge::None => {
-            if pet_x + pet_w / 2 >= wa_x + wa_w / 2 {
-                PromptAnchorMode::BubbleLeft
-            } else {
-                PromptAnchorMode::BubbleRight
+pub fn toast_top_margin(prompt_visible: bool) -> f64 {
+    if prompt_visible {
+        176.0
+    } else {
+        18.0
+    }
+}
+
+fn find_active_monitor(app: &AppHandle) -> Option<Monitor> {
+    if let (Ok(cursor), Ok(monitors)) = (app.cursor_position(), app.available_monitors()) {
+        #[cfg(target_os = "macos")]
+        let primary_scale = app
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map(|m| m.scale_factor())
+            .unwrap_or(1.0)
+            .max(1.0);
+        #[cfg(target_os = "macos")]
+        let (cx, cy) = (cursor.x / primary_scale, cursor.y / primary_scale);
+        #[cfg(not(target_os = "macos"))]
+        let (cx, cy) = (cursor.x, cursor.y);
+
+        for m in monitors {
+            let pos = m.position();
+            let size = m.size();
+            #[cfg(target_os = "macos")]
+            let (mx, my, mw, mh) = {
+                let s = m.scale_factor().max(1.0);
+                (
+                    pos.x as f64 / s,
+                    pos.y as f64 / s,
+                    size.width as f64 / s,
+                    size.height as f64 / s,
+                )
+            };
+            #[cfg(not(target_os = "macos"))]
+            let (mx, my, mw, mh) = (
+                pos.x as f64,
+                pos.y as f64,
+                size.width as f64,
+                size.height as f64,
+            );
+            if cx >= mx && cx < mx + mw && cy >= my && cy < my + mh {
+                return Some(m);
             }
         }
-    };
-
-    let raw_x = match mode {
-        PromptAnchorMode::BubbleLeft => pet_x - bw + overlap,
-        PromptAnchorMode::BubbleRight => pet_x + pet_w - overlap,
-        PromptAnchorMode::Standalone => wa_x + wa_w - bw - pad,
-    };
-
-    let min_x = wa_x + pad;
-    let max_x = (wa_x + wa_w - bw - pad).max(min_x);
-    let bx = raw_x.clamp(min_x, max_x);
-
-    let raw_y = pet_y + (pet_h - bh) / 2;
-    let min_y = wa_y + pad;
-    let max_y = (wa_y + wa_h - bh - pad).max(min_y);
-    let by = raw_y.clamp(min_y, max_y);
-
-    // Pet's visor center is ~52 logical px below the top of the 136px pet window
-    let visor_y = pet_y + (52.0 * scale).round() as i32;
-    let tail_y = (((visor_y - by) as f64) / scale)
-        .round()
-        .clamp(28.0, PROMPT_BUBBLE_H - 28.0) as i32;
-
-    (mode, bx, by, tail_y)
+    }
+    app.primary_monitor().ok().flatten()
 }
 
 pub fn clamp_to_monitor(
@@ -408,33 +419,7 @@ pub fn emit_pet_dock_state(app: &AppHandle, tracker: &WindowTracker) {
     let _ = app.emit_to("minibar", "pet-dock-state", payload);
 }
 
-fn position_bottom_right(
-    app: &AppHandle,
-    win: &WebviewWindow,
-    logical_w: f64,
-    logical_h: f64,
-    right_margin: f64,
-    bottom_margin: f64,
-) {
-    if let Ok(Some(m)) = app.primary_monitor() {
-        let scale = m.scale_factor();
-        let wa = m.work_area();
-        let phys_w = (logical_w * scale).round() as i32;
-        let phys_h = (logical_h * scale).round() as i32;
-        let mx = (right_margin * scale).round() as i32;
-        let my = (bottom_margin * scale).round() as i32;
-        let x = wa.position.x + wa.size.width as i32 - phys_w - mx;
-        let y = wa.position.y + wa.size.height as i32 - phys_h - my;
-        apply_window_bounds(
-            win,
-            PhysicalPosition::new(x, y),
-            PhysicalSize::new(phys_w as u32, phys_h as u32),
-            scale,
-        );
-    }
-}
-
-fn position_top_right(
+fn position_active_top_right(
     app: &AppHandle,
     win: &WebviewWindow,
     logical_w: f64,
@@ -442,29 +427,111 @@ fn position_top_right(
     right_margin: f64,
     top_margin: f64,
 ) {
-    if let Ok(Some(m)) = app.primary_monitor() {
-        let scale = m.scale_factor();
-        let wa = m.work_area();
-        let phys_w = (logical_w * scale).round() as i32;
-        let phys_h = (logical_h * scale).round() as i32;
-        let mx = (right_margin * scale).round() as i32;
-        let my = (top_margin * scale).round() as i32;
-        let x = wa.position.x + wa.size.width as i32 - phys_w - mx;
-        let y = wa.position.y + my;
+    if let Some(m) = find_active_monitor(app) {
+        let wa = work_area_from_monitor(&m);
+        let (x, y, pw, ph) = compute_top_right_bounds(
+            wa.x,
+            wa.y,
+            wa.w,
+            wa.scale,
+            logical_w,
+            logical_h,
+            right_margin,
+            top_margin,
+        );
         apply_window_bounds(
             win,
             PhysicalPosition::new(x, y),
-            PhysicalSize::new(phys_w as u32, phys_h as u32),
-            scale,
+            PhysicalSize::new(pw, ph),
+            wa.scale,
         );
     }
 }
 
+fn promote_overlay_window(win: &WebviewWindow, level: isize, order_front: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let win_clone = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use std::ffi::c_void;
+
+            #[link(name = "objc", kind = "dylib")]
+            extern "C" {
+                fn sel_registerName(name: *const std::ffi::c_char) -> *const c_void;
+                fn objc_msgSend();
+            }
+
+            let Ok(ns_win) = win_clone.ns_window() else {
+                return;
+            };
+            if ns_win.is_null() {
+                return;
+            }
+            unsafe {
+                let sel_level = sel_registerName(c"setLevel:".as_ptr());
+                let msg_level: unsafe extern "C" fn(*mut c_void, *const c_void, isize) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                msg_level(ns_win, sel_level, level);
+
+                // NSWindowCollectionBehavior:
+                // canJoinAllSpaces (1) | stationary (16) | ignoresCycle (64) | fullScreenAuxiliary (256)
+                let behavior: usize = 1 | 16 | 64 | 256;
+                let sel_beh = sel_registerName(c"setCollectionBehavior:".as_ptr());
+                let msg_beh: unsafe extern "C" fn(*mut c_void, *const c_void, usize) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                msg_beh(ns_win, sel_beh, behavior);
+
+                let sel_hide = sel_registerName(c"setHidesOnDeactivate:".as_ptr());
+                let msg_hide: unsafe extern "C" fn(*mut c_void, *const c_void, u8) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                msg_hide(ns_win, sel_hide, 0);
+
+                if order_front {
+                    let sel_order = sel_registerName(c"orderFrontRegardless".as_ptr());
+                    let msg_order: unsafe extern "C" fn(*mut c_void, *const c_void) =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    msg_order(ns_win, sel_order);
+                }
+            }
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = level;
+        let _ = order_front;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        };
+        if let Ok(hwnd) = win.hwnd() {
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd.0 as _,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+            };
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (win, level, order_front);
+    }
+}
+
 pub fn init_overlay_windows(app: &AppHandle) {
-    for label in ["minibar", "prompt", "toast"] {
+    for (label, level) in [
+        ("minibar", OVERLAY_LEVEL_PET),
+        ("prompt", OVERLAY_LEVEL_PROMPT),
+        ("toast", OVERLAY_LEVEL_TOAST),
+    ] {
         if let Some(w) = app.get_webview_window(label) {
             let _ = w.set_visible_on_all_workspaces(true);
             let _ = w.set_always_on_top(true);
+            promote_overlay_window(&w, level, false);
         }
     }
     if let Some(toast) = app.get_webview_window("toast") {
@@ -565,6 +632,7 @@ pub fn sync_minibar_visibility(
         tracker.minibar_ready.store(true, Ordering::SeqCst);
         emit_pet_dock_state(app, tracker);
         let _ = w.show();
+        promote_overlay_window(&w, OVERLAY_LEVEL_PET, true);
     } else {
         tracker.minibar_ready.store(false, Ordering::SeqCst);
         if let Ok(mut dock) = tracker.pet_dock.lock() {
@@ -579,17 +647,6 @@ pub fn sync_minibar_visibility(
         }
         let _ = w.hide();
     }
-}
-
-pub fn current_prompt_placement(tracker: &WindowTracker) -> PromptPlacementPayload {
-    tracker
-        .latest_prompt_placement
-        .lock()
-        .map(|g| *g)
-        .unwrap_or(PromptPlacementPayload {
-            mode: PromptAnchorMode::Standalone,
-            tail_y: 74,
-        })
 }
 
 fn ensure_pet_expanded_for_prompt(app: &AppHandle, tracker: &WindowTracker) {
@@ -612,62 +669,10 @@ fn ensure_pet_expanded_for_prompt(app: &AppHandle, tracker: &WindowTracker) {
         if let Some(mw) = app.get_webview_window("minibar") {
             let (pos, size) = expanded_bounds_for_edge(edge, wa, anchor_y);
             set_minibar_bounds_programmatic(&mw, tracker, pos, size, wa.scale);
+            promote_overlay_window(&mw, OVERLAY_LEVEL_PET, true);
         }
         emit_pet_dock_state(app, tracker);
     }
-}
-
-fn resolve_pet_bubble_placement(
-    app: &AppHandle,
-    tracker: &WindowTracker,
-) -> Option<(PromptPlacementPayload, PhysicalPosition<i32>, PhysicalSize<u32>, f64)> {
-    if !tracker.minibar_ready.load(Ordering::SeqCst) {
-        return None;
-    }
-    let mw = app.get_webview_window("minibar")?;
-    let (dock_edge, dock_wa, dock_anchor_y) = {
-        let dock = tracker.pet_dock.lock().unwrap();
-        (dock.edge, dock.work_area, dock.anchor_y)
-    };
-
-    let (pet_x, pet_y, pet_w, pet_h, wa) = if dock_edge != PetDockEdge::None {
-        let wa = dock_wa?;
-        let (ep, es) = expanded_bounds_for_edge(dock_edge, wa, dock_anchor_y);
-        (ep.x, ep.y, es.width as i32, es.height as i32, wa)
-    } else {
-        let pos = mw.outer_position().ok()?;
-        let size = mw.outer_size().ok()?;
-        let win_scale = mw.scale_factor().unwrap_or(1.0).max(1.0);
-        let m = find_monitor_for_rect(
-            app,
-            pos.x,
-            pos.y,
-            size.width as i32,
-            size.height as i32,
-            win_scale,
-        )?;
-        let wa = work_area_from_monitor(&m);
-        #[cfg(target_os = "macos")]
-        let (px, py) = (
-            ((pos.x as f64 / win_scale) * wa.scale).round() as i32,
-            ((pos.y as f64 / win_scale) * wa.scale).round() as i32,
-        );
-        #[cfg(not(target_os = "macos"))]
-        let (px, py) = (pos.x, pos.y);
-        let pw = (PET_W * wa.scale).round() as i32;
-        let ph = (PET_H * wa.scale).round() as i32;
-        (px, py, pw, ph, wa)
-    };
-
-    let (mode, bx, by, tail_y) = compute_prompt_bubble_placement(
-        pet_x, pet_y, pet_w, pet_h, dock_edge, wa.x, wa.y, wa.w, wa.h, wa.scale,
-    );
-    let placement = PromptPlacementPayload { mode, tail_y };
-    let bsize = PhysicalSize::new(
-        (PROMPT_BUBBLE_W * wa.scale).round() as u32,
-        (PROMPT_BUBBLE_H * wa.scale).round() as u32,
-    );
-    Some((placement, PhysicalPosition::new(bx, by), bsize, wa.scale))
 }
 
 pub fn begin_pet_drag(app: &AppHandle, tracker: &WindowTracker) {
@@ -950,6 +955,7 @@ pub fn step_pet_dock_watcher(
             }
             emit_pet_dock_state(app, tracker);
             if tucked {
+                promote_overlay_window(&w, OVERLAY_LEVEL_PET, true);
                 result.expanded = true;
             }
         }
@@ -974,6 +980,7 @@ pub fn step_pet_dock_watcher(
                 dock.collapse_pending_since = None;
             }
             emit_pet_dock_state(app, tracker);
+            promote_overlay_window(&w, OVERLAY_LEVEL_PET, true);
             result.expanded = true;
         } else {
             let mut dock = tracker.pet_dock.lock().unwrap();
@@ -1014,6 +1021,7 @@ pub fn step_pet_dock_watcher(
                 dock.leave_since = None;
             }
             emit_pet_dock_state(app, tracker);
+            promote_overlay_window(&w, OVERLAY_LEVEL_PET, true);
             result.expanded = true;
         } else if let Some(since) = collapse_pending_since {
             if now.duration_since(since) >= Duration::from_millis(190) {
@@ -1058,52 +1066,19 @@ pub fn step_pet_dock_watcher(
     result
 }
 
-fn apply_prompt_placement(app: &AppHandle, pet_visible: bool, tracker: &WindowTracker) {
-    let Some(w) = app.get_webview_window("prompt") else {
-        return;
-    };
-    let _ = w.set_visible_on_all_workspaces(true);
-    if pet_visible {
-        ensure_pet_expanded_for_prompt(app, tracker);
-    }
-    let placement = if pet_visible {
-        if let Some((pl, bpos, bsize, bscale)) = resolve_pet_bubble_placement(app, tracker) {
-            apply_window_bounds(&w, bpos, bsize, bscale);
-            pl
-        } else {
-            position_bottom_right(app, &w, PROMPT_STANDALONE_W, PROMPT_STANDALONE_H, 20.0, 20.0);
-            PromptPlacementPayload {
-                mode: PromptAnchorMode::Standalone,
-                tail_y: 74,
-            }
-        }
-    } else {
-        position_bottom_right(app, &w, PROMPT_STANDALONE_W, PROMPT_STANDALONE_H, 20.0, 20.0);
-        PromptPlacementPayload {
-            mode: PromptAnchorMode::Standalone,
-            tail_y: 74,
-        }
-    };
-
-    if let Ok(mut guard) = tracker.latest_prompt_placement.lock() {
-        *guard = placement;
-    }
-    let _ = app.emit_to("prompt", "prompt-show", placement);
-}
-
 pub fn show_prompt(app: &AppHandle, pet_visible: bool, tracker: &WindowTracker) {
     let Some(w) = app.get_webview_window("prompt") else {
         return;
     };
     tracker.prompt_visible.store(true, Ordering::SeqCst);
-    apply_prompt_placement(app, pet_visible, tracker);
-    let _ = w.show();
-}
-
-pub fn reposition_prompt_if_visible(app: &AppHandle, pet_visible: bool, tracker: &WindowTracker) {
-    if tracker.prompt_visible.load(Ordering::SeqCst) {
-        apply_prompt_placement(app, pet_visible, tracker);
+    let _ = w.set_visible_on_all_workspaces(true);
+    if pet_visible {
+        ensure_pet_expanded_for_prompt(app, tracker);
     }
+    position_active_top_right(app, &w, PROMPT_W, PROMPT_H, 6.0, 8.0);
+    let _ = app.emit_to("prompt", "prompt-show", ());
+    let _ = w.show();
+    promote_overlay_window(&w, OVERLAY_LEVEL_PROMPT, true);
 }
 
 pub fn hide_prompt(app: &AppHandle, tracker: &WindowTracker) {
@@ -1123,9 +1098,11 @@ pub fn show_toast(app: &AppHandle, payload: ToastPayload, tracker: &WindowTracke
     }
     let _ = w.set_visible_on_all_workspaces(true);
     let _ = w.set_ignore_cursor_events(true);
-    position_top_right(app, &w, TOAST_W, TOAST_H, 20.0, 20.0);
+    let top_margin = toast_top_margin(tracker.prompt_visible.load(Ordering::SeqCst));
+    position_active_top_right(app, &w, TOAST_W, TOAST_H, 18.0, top_margin);
     let _ = app.emit_to("toast", "toast-show", &payload);
     let _ = w.show();
+    promote_overlay_window(&w, OVERLAY_LEVEL_TOAST, true);
 
     let secs = payload.seconds.max(2);
     let app_handle = app.clone();
@@ -1290,51 +1267,15 @@ mod tests {
     }
 
     #[test]
-    fn prompt_bubble_placement_anchors_next_to_pet_on_left_and_right_edges() {
-        let wa_x = 0;
-        let wa_y = 25;
-        let wa_w = 1440;
-        let wa_h = 875;
-        let scale = 2.0;
-        let pet_w = (PET_W * scale) as i32; // 296
-        let pet_h = (PET_H * scale) as i32; // 272
-        let bw = (PROMPT_BUBBLE_W * scale) as i32; // 672
+    fn top_right_banner_and_toast_stacking_geometry() {
+        let (x, y, w, h) =
+            compute_top_right_bounds(0, 25, 1728, 2.0, PROMPT_W, PROMPT_H, 6.0, 8.0);
+        assert_eq!(w, 832);
+        assert_eq!(h, 352);
+        assert_eq!(x, 1728 - 832 - 12);
+        assert_eq!(y, 25 + 16);
 
-        // Right-docked pet near bottom -> BubbleLeft, vertically clamped, tail aims at pet visor
-        let right_pet_x = wa_w - pet_w;
-        let bottom_pet_y = wa_y + wa_h - pet_h - 40;
-        let (m1, bx1, by1, tail1) = compute_prompt_bubble_placement(
-            right_pet_x,
-            bottom_pet_y,
-            pet_w,
-            pet_h,
-            PetDockEdge::Right,
-            wa_x,
-            wa_y,
-            wa_w,
-            wa_h,
-            scale,
-        );
-        assert_eq!(m1, PromptAnchorMode::BubbleLeft);
-        assert!(bx1 + bw <= right_pet_x + (16.0 * scale) as i32);
-        assert!(by1 + (PROMPT_BUBBLE_H * scale) as i32 <= wa_y + wa_h);
-        assert!((28..=120).contains(&tail1));
-
-        // Left-docked pet in middle -> BubbleRight, tail centered near visor
-        let (m2, bx2, _, tail2) = compute_prompt_bubble_placement(
-            0,
-            400,
-            pet_w,
-            pet_h,
-            PetDockEdge::Left,
-            wa_x,
-            wa_y,
-            wa_w,
-            wa_h,
-            scale,
-        );
-        assert_eq!(m2, PromptAnchorMode::BubbleRight);
-        assert_eq!(bx2, pet_w - (16.0 * scale) as i32);
-        assert!((28..=120).contains(&tail2));
+        assert_eq!(toast_top_margin(false), 18.0);
+        assert_eq!(toast_top_margin(true), 176.0);
     }
 }

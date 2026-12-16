@@ -102,18 +102,12 @@ export function PetWidgetView() {
   const { row, fps } = resolvePetAnimation(snap, dock.dragging, reaction);
   const statusSummary = getStatusSummary(snap, vis);
 
-  const bubbleOpen =
-    snap.settings.showOverlay &&
-    (snap.promptPreview ||
-      snap.phase === "prompted" ||
-      (snap.phase === "standing" && snap.sitPrompted));
   const showPill =
     !dock.tucked &&
     (hovered ||
       pillFlashed ||
-      (!bubbleOpen &&
-        (snap.phase === "prompted" ||
-          (snap.phase === "standing" && snap.sitPrompted))));
+      snap.phase === "prompted" ||
+      (snap.phase === "standing" && snap.sitPrompted));
 
   const triggerReaction = (kind: "happy" | "alert", durationMs = 1400) => {
     if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);

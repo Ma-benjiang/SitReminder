@@ -10,8 +10,8 @@ mod tray;
 mod windows;
 
 use crate::model::{
-    Language, PetDockEdge, PetDockStatePayload, Phase, PromptPlacementPayload, SettingsData,
-    ThemeMode, ToastPayload, UiSnapshot,
+    Language, PetDockEdge, PetDockStatePayload, Phase, SettingsData, ThemeMode, ToastPayload,
+    UiSnapshot,
 };
 use crate::state::{AppEngine, SideEffect};
 use crate::tray::TrayCache;
@@ -132,7 +132,6 @@ fn execute_effects(app: &AppHandle, effects: Vec<SideEffect>) {
             )
         };
         windows::sync_minibar_visibility(app, show, pos, edge, auto_hide, &tracker);
-        windows::reposition_prompt_if_visible(app, show, &tracker);
     }
 
     if need_persist {
@@ -470,12 +469,6 @@ fn popup_minibar_menu(app: AppHandle) {
 }
 
 #[tauri::command]
-fn get_prompt_placement(app: AppHandle) -> PromptPlacementPayload {
-    let tracker = app.state::<WindowTracker>();
-    windows::current_prompt_placement(&tracker)
-}
-
-#[tauri::command]
 fn get_pet_dock_state(app: AppHandle) -> PetDockStatePayload {
     let tracker = app.state::<WindowTracker>();
     windows::current_pet_dock_state(&tracker)
@@ -603,7 +596,6 @@ pub fn run() {
             hide_main_window,
             trigger_test_prompt,
             dismiss_prompt_card,
-            get_prompt_placement,
             popup_minibar_menu,
             get_pet_dock_state,
             pet_drag_start,
@@ -745,7 +737,6 @@ pub fn run() {
                         guard.store.mini_bar_pos = Some(new_pos);
                     }
                     persist_now(&rt);
-                    windows::reposition_prompt_if_visible(&dock_handle, pet_visible, &tracker);
                 }
             });
 
