@@ -1,27 +1,33 @@
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
-import { Minus, Monitor, Moon, Plus, Sun } from "lucide-react";
+import { Minus, Monitor, Moon, Plus, Sun } from "@phosphor-icons/react";
 import type { ThemeMode } from "../types";
 
 export function themeOptions(labels: {
   themeSystem: string;
   themeDark: string;
   themeLight: string;
-}): { id: ThemeMode; label: string; icon: ReactNode }[] {
+}): { id: ThemeMode; label: string; icon: (active: boolean) => ReactNode }[] {
   return [
     {
       id: "system",
       label: labels.themeSystem,
-      icon: <Monitor size={11.5} strokeWidth={1.8} />,
+      icon: (active: boolean) => (
+        <Monitor size={13} weight={active ? "fill" : "regular"} />
+      ),
     },
     {
       id: "dark",
       label: labels.themeDark,
-      icon: <Moon size={12} strokeWidth={1.9} />,
+      icon: (active: boolean) => (
+        <Moon size={13} weight={active ? "fill" : "regular"} />
+      ),
     },
     {
       id: "light",
       label: labels.themeLight,
-      icon: <Sun size={12} strokeWidth={1.9} />,
+      icon: (active: boolean) => (
+        <Sun size={13} weight={active ? "fill" : "regular"} />
+      ),
     },
   ];
 }
@@ -195,7 +201,7 @@ export function StepperRow({
           aria-label={decAria}
           style={{ borderRight: "1px solid var(--hairline)" }}
         >
-          <Minus size={12} />
+          <Minus size={12.5} weight="bold" />
         </button>
 
         <span
@@ -223,7 +229,7 @@ export function StepperRow({
           aria-label={incAria}
           style={{ borderLeft: "1px solid var(--hairline)" }}
         >
-          <Plus size={12} />
+          <Plus size={12.5} weight="bold" />
         </button>
       </div>
     </div>
@@ -238,7 +244,11 @@ export function SegmentedRow<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { id: T; label: string; icon?: ReactNode }[];
+  options: {
+    id: T;
+    label: string;
+    icon?: ReactNode | ((active: boolean) => ReactNode);
+  }[];
   onChange: (next: T) => void;
 }) {
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -296,7 +306,7 @@ export function SegmentedRow<T extends string>({
               className={`segment-btn${active ? " is-active" : ""}`}
               onClick={() => onChange(opt.id)}
             >
-              {opt.icon}
+              {typeof opt.icon === "function" ? opt.icon(active) : opt.icon}
               <span>{opt.label}</span>
             </button>
           );

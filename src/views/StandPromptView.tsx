@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { X } from "lucide-react";
+import { X } from "@phosphor-icons/react";
 import { SpriteCanvas } from "../components/SpriteCanvas";
 import { useAppState } from "../hooks/useAppState";
 import { usePetSprite } from "../hooks/usePetSprite";
@@ -285,7 +285,7 @@ export function StandPromptView() {
               aria-label={isPreview ? m.closePreview : m.dismissTooltip}
               onClick={dismiss}
             >
-              <X size={13} strokeWidth={1.9} />
+              <X size={12.5} weight="bold" />
             </button>
           </div>
         </div>

@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { BarChart3, Globe, RotateCcw, Upload } from "lucide-react";
+import {
+  ArrowCounterClockwise,
+  ChartBar,
+  Globe,
+  UploadSimple,
+} from "@phosphor-icons/react";
 import {
   Divider,
   SegmentedRow,
@@ -120,7 +125,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
             style={{ height: 28, padding: "0 10px", fontSize: 12, flexShrink: 0 }}
             onClick={() => invoke("open_stats").catch(console.error)}
           >
-            <BarChart3 size={12.5} strokeWidth={1.8} />
+            <ChartBar size={13.5} weight="regular" />
             <span>{m.openStats}</span>
           </button>
         )}
@@ -182,7 +187,9 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
             {
               id: "zh",
               label: m.languageZh,
-              icon: <Globe size={11.5} strokeWidth={1.8} />,
+              icon: (active: boolean) => (
+                <Globe size={13} weight={active ? "fill" : "regular"} />
+              ),
             },
             {
               id: "en",
@@ -335,7 +342,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                     onClick={handleImportClick}
                     style={{ height: 26, padding: "0 9px", fontSize: 11.5 }}
                   >
-                    <Upload size={11.5} strokeWidth={1.8} />
+                    <UploadSimple size={13} weight="bold" />
                     <span>{m.petImportButton}</span>
                   </button>
                   {snap.settings.useCustomPet && (
@@ -346,7 +353,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                       title={m.petResetButton}
                       style={{ height: 26, padding: "0 9px", fontSize: 11.5 }}
                     >
-                      <RotateCcw size={11.5} strokeWidth={1.8} />
+                      <ArrowCounterClockwise size={13} weight="regular" />
                       <span>{m.petResetButton}</span>
                     </button>
                   )}

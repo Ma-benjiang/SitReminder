@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Pause, Play, Settings } from "lucide-react";
+import { GearSix, Pause, Play } from "@phosphor-icons/react";
 import { useAppState } from "../hooks/useAppState";
 import {
   fallbackLanguage,
@@ -130,9 +130,9 @@ export function StatsView({ embedded = false }: { embedded?: boolean }) {
                 }}
               >
                 {snap.phase === "paused" ? (
-                  <Play size={12} strokeWidth={1.9} />
+                  <Play size={12.5} weight="fill" />
                 ) : (
-                  <Pause size={12} strokeWidth={1.9} />
+                  <Pause size={12.5} weight="fill" />
                 )}
               </button>
             )}
@@ -180,7 +180,7 @@ export function StatsView({ embedded = false }: { embedded?: boolean }) {
             style={{ height: 28, padding: "0 10px", fontSize: 12 }}
             onClick={() => invoke("open_settings").catch(console.error)}
           >
-            <Settings size={12.5} strokeWidth={1.8} />
+            <GearSix size={13.5} weight="regular" />
             <span>{m.openSettings}</span>
           </button>
         )}

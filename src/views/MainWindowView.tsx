@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { BarChart3, Compass, Settings } from "lucide-react";
+import { ChartBar, Compass, GearSix } from "@phosphor-icons/react";
 import { useAppState } from "../hooks/useAppState";
 import { fallbackLanguage, getMessages } from "../i18n";
 import { OnboardingView } from "./OnboardingView";
@@ -144,14 +144,24 @@ export function MainWindowView() {
             buttonRef={statsTabRef}
             active={tab === "stats"}
             onClick={() => selectMainTab("stats")}
-            icon={<BarChart3 size={12.5} strokeWidth={1.8} />}
+            icon={
+              <ChartBar
+                size={14}
+                weight={tab === "stats" ? "fill" : "regular"}
+              />
+            }
             label={m.stats}
           />
           <TabBtn
             buttonRef={settingsTabRef}
             active={tab === "settings"}
             onClick={() => selectMainTab("settings")}
-            icon={<Settings size={12.5} strokeWidth={1.8} />}
+            icon={
+              <GearSix
+                size={14}
+                weight={tab === "settings" ? "fill" : "regular"}
+              />
+            }
             label={m.settings}
           />
         </div>
@@ -165,7 +175,7 @@ export function MainWindowView() {
             setTab("onboarding");
           }}
         >
-          <Compass size={12} strokeWidth={1.8} />
+          <Compass size={13.5} weight="regular" />
           <span>{m.guide}</span>
         </button>
       </div>

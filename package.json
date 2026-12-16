@@ -10,8 +10,8 @@
     "deploy:mac": "pnpm tauri build --bundles app && (pkill -x sit-reminder || true) && sleep 0.4 && rm -rf /Applications/久坐提醒.app 久坐提醒.app && ditto src-tauri/target/release/bundle/macos/久坐提醒.app /Applications/久坐提醒.app && rm -rf src-tauri/target/release/bundle/macos/久坐提醒.app && open /Applications/久坐提醒.app"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "@tauri-apps/api": "~2.12.5",
-    "lucide-react": "^1.92.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

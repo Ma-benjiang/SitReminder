@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
   ArrowRight,
-  BellRing,
+  BellRinging,
   Check,
   Clock,
   Eye,
@@ -11,8 +11,8 @@ import {
   Keyboard,
   Monitor,
   PauseCircle,
-  Sparkles,
-} from "lucide-react";
+  Sparkle,
+} from "@phosphor-icons/react";
 import {
   Divider,
   SegmentedRow,
@@ -149,7 +149,7 @@ export function OnboardingView({
             style={{ height: 26, padding: "0 10px", fontSize: 11.5 }}
             onClick={finish}
           >
-            <ArrowLeft size={12} strokeWidth={1.8} />
+            <ArrowLeft size={13} weight="bold" />
             <span>{m.backToMain}</span>
           </button>
         )}
@@ -202,7 +202,9 @@ export function OnboardingView({
                   {
                     id: "zh",
                     label: s.languageZh,
-                    icon: <Globe size={11.5} strokeWidth={1.8} />,
+                    icon: (active: boolean) => (
+                      <Globe size={13} weight={active ? "fill" : "regular"} />
+                    ),
                   },
                   { id: "en", label: s.languageEn },
                 ]}
@@ -220,7 +222,7 @@ export function OnboardingView({
             <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
               {m.principles.map((item, idx) => {
                 const Icon =
-                  idx === 0 ? Clock : idx === 1 ? PauseCircle : Sparkles;
+                  idx === 0 ? Clock : idx === 1 ? PauseCircle : Sparkle;
                 return (
                   <div
                     key={item.title}
@@ -247,7 +249,7 @@ export function OnboardingView({
                         marginTop: 1,
                       }}
                     >
-                      <Icon size={13.5} strokeWidth={1.8} />
+                      <Icon size={15} weight="duotone" />
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div
@@ -425,8 +427,8 @@ export function OnboardingView({
               >
                 <div style={{ display: "flex", gap: 10 }}>
                   <Keyboard
-                    size={14}
-                    strokeWidth={1.8}
+                    size={15}
+                    weight="duotone"
                     style={{
                       color: "var(--primary)",
                       marginTop: 2,
@@ -480,8 +482,8 @@ export function OnboardingView({
                 }}
               >
                 <Monitor
-                  size={14}
-                  strokeWidth={1.8}
+                  size={15}
+                  weight="duotone"
                   style={{
                     color: "var(--primary)",
                     marginTop: 2,
@@ -523,9 +525,9 @@ export function OnboardingView({
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <BellRing
-                  size={14}
-                  strokeWidth={1.8}
+                <BellRinging
+                  size={15}
+                  weight="duotone"
                   style={{ color: "var(--primary)", flexShrink: 0 }}
                 />
                 <div>
@@ -552,7 +554,7 @@ export function OnboardingView({
                   invoke("trigger_test_prompt").catch(console.error)
                 }
               >
-                <Eye size={12} strokeWidth={1.8} />
+                <Eye size={13.5} weight="regular" />
                 <span>{s.previewButton}</span>
               </button>
             </div>
@@ -602,11 +604,11 @@ export function OnboardingView({
             onClick={() => setStep((step + 1) as 2 | 3)}
           >
             <span>{m.next}</span>
-            <ArrowRight size={13} strokeWidth={1.9} />
+            <ArrowRight size={13.5} weight="bold" />
           </button>
         ) : (
           <button type="button" className="btn-primary" onClick={finish}>
-            <Check size={13} strokeWidth={2} />
+            <Check size={13.5} weight="bold" />
             <span>
               {snap.onboardingCompleted ? m.doneRevisit : m.startNow}
             </span>
