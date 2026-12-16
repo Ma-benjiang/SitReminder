@@ -271,8 +271,38 @@ button:focus-visible {
   }
 }
 
+@keyframes bubble-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes bubble-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
 .overlay-enter {
   animation: overlay-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bubble-enter-left {
+  animation: bubble-in-left 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bubble-enter-right {
+  animation: bubble-in-right 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .pet-stage {
@@ -284,7 +314,9 @@ button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .overlay-enter {
+  .overlay-enter,
+  .bubble-enter-left,
+  .bubble-enter-right {
     animation: none;
   }
   .pet-stage,

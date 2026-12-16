@@ -2,21 +2,45 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
+import { SpriteCanvas } from "../components/SpriteCanvas";
 import { useAppState } from "../hooks/useAppState";
+import { usePetSprite } from "../hooks/usePetSprite";
 import { getMessages } from "../i18n";
+import type { PromptPlacement } from "../types";
 
 export function StandPromptView() {
   const snap = useAppState();
+  const sheet = usePetSprite(snap?.settings.useCustomPet ?? false);
   const [showSeq, setShowSeq] = useState(0);
+  const [placement, setPlacement] = useState<PromptPlacement>({
+    mode: "standalone",
+    tailY: 74,
+  });
+
   const isPreview = snap?.promptPreview ?? false;
   const isSitMode =
     !isPreview && snap?.phase === "standing" && (snap?.sitPrompted ?? false);
 
   useEffect(() => {
-    const unlistenPromise = listen("prompt-show", () => {
-      setShowSeq((n) => n + 1);
-    });
+    let active = true;
+    invoke<PromptPlacement>("get_prompt_placement")
+      .then((pl) => {
+        if (active && pl) setPlacement(pl);
+      })
+      .catch(() => {});
+
+    const unlistenPromise = listen<PromptPlacement | null>(
+      "prompt-show",
+      (event) => {
+        if (!active) return;
+        if (event.payload && typeof event.payload === "object") {
+          setPlacement(event.payload);
+        }
+        setShowSeq((n) => n + 1);
+      }
+    );
     return () => {
+      active = false;
       unlistenPromise.then((u) => u());
     };
   }, []);
@@ -59,23 +83,19 @@ export function StandPromptView() {
 
   const dismiss = () => invoke("dismiss_prompt_card").catch(console.error);
 
-  return (
-    <div
-      key={showSeq}
-      className="overlay-enter"
-      style={{
-        width: "100vw",
-        height: "100vh",
-        padding: "12px 15px 12px",
-        background: "var(--overlay-card-bg)",
-        border: "1px solid var(--overlay-border-strong)",
-        borderRadius: "var(--rounded-lg)",
-        boxShadow: "var(--overlay-highlight)",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-      }}
-    >
+  const isBubbleLeft = placement.mode === "bubbleLeft";
+  const isBubbleRight = placement.mode === "bubbleRight";
+  const isStandalone = placement.mode === "standalone";
+  const clampedTailY = Math.max(28, Math.min(120, placement.tailY));
+
+  const enterClass = isBubbleLeft
+    ? "bubble-enter-left"
+    : isBubbleRight
+      ? "bubble-enter-right"
+      : "overlay-enter";
+
+  const contentBody = (
+    <>
       {/* Top eyebrow + timer badge + dismiss */}
       <div
         style={{
@@ -105,7 +125,7 @@ export function StandPromptView() {
           </span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
           <span className="status-badge tabular">{badgeText}</span>
           <button
             type="button"
@@ -136,10 +156,20 @@ export function StandPromptView() {
         <div
           style={{
             marginTop: 2,
-            fontSize: 12,
+            fontSize: 11.5,
             color: "var(--ink-subtle)",
-            lineHeight: 1.4,
+            lineHeight: 1.38,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
           }}
+          title={
+            isPreview
+              ? m.subtitlePreview
+              : isSitMode
+                ? m.sitSubtitle
+                : m.subtitleLive
+          }
         >
           {isPreview
             ? m.subtitlePreview
@@ -197,6 +227,7 @@ export function StandPromptView() {
             alignItems: "center",
             justifyContent: "center",
             gap: 6,
+            whiteSpace: "nowrap",
           }}
         >
           {isPreview ? (
@@ -223,6 +254,100 @@ export function StandPromptView() {
           )}
         </div>
       </div>
+    </>
+  );
+
+  return (
+    <div
+      key={`${showSeq}-${placement.mode}`}
+      className={enterClass}
+      style={{
+        width: "100vw",
+        height: "100vh",
+        position: "relative",
+        paddingRight: isBubbleLeft ? 10 : 0,
+        paddingLeft: isBubbleRight ? 10 : 0,
+        background: "transparent",
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          padding: isStandalone ? "12px 14px" : "12px 15px",
+          background: "var(--overlay-card-bg)",
+          border: "1px solid var(--overlay-border-strong)",
+          borderRadius: "var(--rounded-lg)",
+          boxShadow: "var(--overlay-highlight)",
+          display: "flex",
+          flexDirection: isStandalone ? "row" : "column",
+          justifyContent: "space-between",
+          gap: isStandalone ? 12 : 0,
+        }}
+      >
+        {isStandalone ? (
+          <>
+            <div
+              style={{
+                width: 64,
+                borderRadius: "var(--rounded-md)",
+                background: "var(--surface-2)",
+                border: "1px solid var(--hairline)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              <SpriteCanvas
+                sheet={sheet}
+                row={isSitMode ? 2 : 5}
+                fps={9}
+                size={56}
+              />
+            </div>
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+              }}
+            >
+              {contentBody}
+            </div>
+          </>
+        ) : (
+          contentBody
+        )}
+      </div>
+
+      {/* Speech-bubble tail pointing straight at the pet */}
+      {(isBubbleLeft || isBubbleRight) && (
+        <span
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: clampedTailY - 6,
+            ...(isBubbleLeft ? { right: 4 } : { left: 4 }),
+            width: 12,
+            height: 12,
+            transform: "rotate(45deg)",
+            background: "var(--overlay-card-bg)",
+            ...(isBubbleLeft
+              ? {
+                  borderTop: "1px solid var(--overlay-border-strong)",
+                  borderRight: "1px solid var(--overlay-border-strong)",
+                }
+              : {
+                  borderBottom: "1px solid var(--overlay-border-strong)",
+                  borderLeft: "1px solid var(--overlay-border-strong)",
+                }),
+            pointerEvents: "none",
+          }}
+        />
+      )}
     </div>
   );
 }

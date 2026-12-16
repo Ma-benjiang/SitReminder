@@ -39,7 +39,7 @@ function resolvePetAnimation(
   if (reaction === "alert") return { row: 5, fps: 10 };
   if (reaction === "happy") return { row: 1, fps: 9 };
 
-  if (snap.phase === "prompted") return { row: 5, fps: 10 };
+  if (snap.promptPreview || snap.phase === "prompted") return { row: 5, fps: 10 };
   if (snap.phase === "standing" && snap.sitPrompted) return { row: 2, fps: 9 };
   if (snap.phase === "standing" && !snap.away) return { row: 1, fps: 8 };
   if (snap.away || snap.phase === "paused" || snap.phase === "suspended") {
@@ -102,12 +102,18 @@ export function PetWidgetView() {
   const { row, fps } = resolvePetAnimation(snap, dock.dragging, reaction);
   const statusSummary = getStatusSummary(snap, vis);
 
+  const bubbleOpen =
+    snap.settings.showOverlay &&
+    (snap.promptPreview ||
+      snap.phase === "prompted" ||
+      (snap.phase === "standing" && snap.sitPrompted));
   const showPill =
     !dock.tucked &&
     (hovered ||
       pillFlashed ||
-      snap.phase === "prompted" ||
-      (snap.phase === "standing" && snap.sitPrompted));
+      (!bubbleOpen &&
+        (snap.phase === "prompted" ||
+          (snap.phase === "standing" && snap.sitPrompted))));
 
   const triggerReaction = (kind: "happy" | "alert", durationMs = 1400) => {
     if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
