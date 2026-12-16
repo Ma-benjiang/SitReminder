@@ -1,0 +1,682 @@
+mod fullscreen;
+mod i18n;
+mod idle;
+mod model;
+mod sound;
+mod state;
+mod storage;
+mod tray;
+mod windows;
+
+use crate::model::{Language, MiniBarPosition, SettingsData, ThemeMode, ToastPayload, UiSnapshot};
+use crate::state::{AppEngine, SideEffect};
+use crate::tray::TrayCache;
+use crate::windows::WindowTracker;
+use chrono::Local;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_notification::{NotificationExt, PermissionState};
+
+pub struct SharedRuntime {
+    pub engine: Mutex<AppEngine>,
+    pub config_dir: PathBuf,
+    pub should_quit: AtomicBool,
+    pub last_tick_ts: Mutex<f64>,
+    pub last_persist_ts: Mutex<f64>,
+}
+
+fn now_unix_secs() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn refresh_autostart_flag(app: &AppHandle, engine: &mut AppEngine) {
+    engine.launch_at_login = app.autolaunch().is_enabled().unwrap_or(false);
+}
+
+fn persist_now(rt: &SharedRuntime) {
+    let store = {
+        let guard = rt.engine.lock().unwrap();
+        guard.store.clone()
+    };
+    let _ = storage::save_store(&rt.config_dir, &store);
+}
+
+fn execute_effects(app: &AppHandle, effects: Vec<SideEffect>) {
+    let rt = app.state::<SharedRuntime>();
+    let tracker = app.state::<WindowTracker>();
+    let mut need_persist = false;
+    let mut need_sync_minibar = false;
+    let mut need_sync_theme: Option<ThemeMode> = None;
+    let mut need_sync_language: Option<Language> = None;
+
+    for eff in effects {
+        match eff {
+            SideEffect::PlaySound(kind) => sound::play(kind),
+            SideEffect::Beep => sound::beep(),
+            SideEffect::ShowPrompt => {
+                let minibar_visible = { rt.engine.lock().unwrap().store.settings.show_mini_bar };
+                windows::show_prompt(app, minibar_visible);
+            }
+            SideEffect::HidePrompt => windows::hide_prompt(app),
+            SideEffect::ShowToast(payload) => windows::show_toast(app, payload, &tracker),
+            SideEffect::SendNotificationOrToast {
+                notify_title,
+                fallback_toast,
+            } => {
+                let mut sent = false;
+                if let Ok(state) = app.notification().permission_state() {
+                    if matches!(state, PermissionState::Prompt | PermissionState::PromptWithRationale)
+                    {
+                        let _ = app.notification().request_permission();
+                    }
+                    if !matches!(state, PermissionState::Denied) {
+                        if app
+                            .notification()
+                            .builder()
+                            .title(&notify_title)
+                            .body(&fallback_toast.body)
+                            .show()
+                            .is_ok()
+                        {
+                            sent = true;
+                        }
+                    }
+                }
+                if !sent {
+                    windows::show_toast(app, fallback_toast, &tracker);
+                }
+            }
+            SideEffect::SyncMiniBar => need_sync_minibar = true,
+            SideEffect::SyncTheme(mode) => need_sync_theme = Some(mode),
+            SideEffect::SyncLanguage(lang) => need_sync_language = Some(lang),
+            SideEffect::Persist => need_persist = true,
+        }
+    }
+
+    if let Some(mode) = need_sync_theme {
+        windows::sync_theme(app, mode);
+    }
+
+    if let Some(lang) = need_sync_language {
+        windows::sync_language(app, lang);
+    }
+
+    if need_sync_minibar {
+        let (show, pos) = {
+            let guard = rt.engine.lock().unwrap();
+            (guard.store.settings.show_mini_bar, guard.store.mini_bar_pos)
+        };
+        windows::sync_minibar_visibility(app, show, pos, &tracker);
+    }
+
+    if need_persist {
+        persist_now(&rt);
+    }
+}
+
+fn publish_snapshot(app: &AppHandle) {
+    let rt = app.state::<SharedRuntime>();
+    let now = now_unix_secs();
+    let today = storage::today_date_local();
+    let snap = {
+        let mut guard = rt.engine.lock().unwrap();
+        refresh_autostart_flag(app, &mut guard);
+        guard.snapshot(now, today)
+    };
+    tray::update_tray(app, &snap);
+    let _ = app.emit("state-updated", &snap);
+}
+
+fn run_engine_op<F>(app: &AppHandle, op: F) -> UiSnapshot
+where
+    F: FnOnce(&mut AppEngine, f64) -> Vec<SideEffect>,
+{
+    let rt = app.state::<SharedRuntime>();
+    let now = now_unix_secs();
+    let today = storage::today_date_local();
+    let (effects, snap) = {
+        let mut guard = rt.engine.lock().unwrap();
+        let fx = op(&mut guard, now);
+        refresh_autostart_flag(app, &mut guard);
+        let snap = guard.snapshot(now, today);
+        (fx, snap)
+    };
+    execute_effects(app, effects);
+    tray::update_tray(app, &snap);
+    let _ = app.emit("state-updated", &snap);
+    snap
+}
+
+fn handle_menu_id(app: &AppHandle, id: &str) {
+    let today = storage::today_date_local();
+    match id {
+        "start_work" => {
+            run_engine_op(app, |e, _| e.begin_work());
+        }
+        "toggle_pause" => {
+            run_engine_op(app, |e, _| e.toggle_pause());
+        }
+        "stand_now" | "stand_up" => {
+            run_engine_op(app, |e, now| e.start_standing(now, today));
+        }
+        "reset_sitting" => {
+            run_engine_op(app, |e, _| e.reset_sitting());
+        }
+        "sit_5" => {
+            run_engine_op(app, |e, _| e.extend_sitting(5.0, true));
+        }
+        "sit_10" => {
+            run_engine_op(app, |e, _| e.extend_sitting(10.0, true));
+        }
+        "confirm_sit" => {
+            run_engine_op(app, |e, now| e.confirm_sit_down(now, today));
+        }
+        "stand_more_5" => {
+            run_engine_op(app, |e, _| e.stand_more(5.0));
+        }
+        "suspend_30" => {
+            run_engine_op(app, |e, now| e.suspend(30.0, now));
+        }
+        "suspend_60" => {
+            run_engine_op(app, |e, now| e.suspend(60.0, now));
+        }
+        "suspend_120" => {
+            run_engine_op(app, |e, now| e.suspend(120.0, now));
+        }
+        "suspend_tomorrow" => {
+            let local_now = Local::now();
+            run_engine_op(app, |e, _| e.suspend_until_tomorrow(local_now));
+        }
+        "extend_suspend_30" => {
+            run_engine_op(app, |e, _| e.extend_suspend(30.0));
+        }
+        "resume_suspend" => {
+            run_engine_op(app, |e, now| e.resume_from_suspension(false, now));
+        }
+        "toggle_mini_bar" => {
+            run_engine_op(app, |e, _| e.toggle_mini_bar());
+        }
+        "theme_system" => {
+            run_engine_op(app, |e, _| e.set_theme(ThemeMode::System));
+        }
+        "theme_dark" => {
+            run_engine_op(app, |e, _| e.set_theme(ThemeMode::Dark));
+        }
+        "theme_light" => {
+            run_engine_op(app, |e, _| e.set_theme(ThemeMode::Light));
+        }
+        "open_stats" => {
+            open_main(app, "stats");
+            publish_snapshot(app);
+        }
+        "open_settings" => {
+            open_main(app, "settings");
+            publish_snapshot(app);
+        }
+        "quit_app" => {
+            let rt = app.state::<SharedRuntime>();
+            rt.should_quit.store(true, Ordering::SeqCst);
+            persist_now(&rt);
+            app.exit(0);
+        }
+        _ => {}
+    }
+}
+
+fn current_appearance(app: &AppHandle) -> (ThemeMode, Language) {
+    let rt = app.state::<SharedRuntime>();
+    let guard = rt.engine.lock().unwrap();
+    (guard.store.settings.theme, guard.store.settings.language)
+}
+
+fn finalize_main_hide(app: &AppHandle) {
+    let should_complete = {
+        let rt = app.state::<SharedRuntime>();
+        let guard = rt.engine.lock().unwrap();
+        !guard.store.onboarding_completed || guard.prompt_preview
+    };
+    if should_complete {
+        let _ = run_engine_op(app, |e, _| e.complete_onboarding());
+    }
+}
+
+fn open_main(app: &AppHandle, tab: &str) {
+    let (mode, lang) = current_appearance(app);
+    windows::open_main_window(app, tab, mode, lang, |app_h| {
+        finalize_main_hide(app_h);
+    });
+}
+
+fn toggle_autostart_internal(app: &AppHandle) -> bool {
+    let al = app.autolaunch();
+    let current = al.is_enabled().unwrap_or(false);
+    let res = if current { al.disable() } else { al.enable() };
+    if res.is_err() {
+        let tracker = app.state::<WindowTracker>();
+        let (_, lang) = current_appearance(app);
+        windows::show_toast(
+            app,
+            ToastPayload {
+                title: i18n::autostart_error_title(lang),
+                body: i18n::autostart_error_body(lang),
+                seconds: 6,
+                variant: "muted".into(),
+            },
+            &tracker,
+        );
+    }
+    al.is_enabled().unwrap_or(current)
+}
+
+#[tauri::command]
+fn get_state(app: AppHandle) -> UiSnapshot {
+    let rt = app.state::<SharedRuntime>();
+    let now = now_unix_secs();
+    let today = storage::today_date_local();
+    let mut guard = rt.engine.lock().unwrap();
+    refresh_autostart_flag(&app, &mut guard);
+    guard.snapshot(now, today)
+}
+
+#[tauri::command]
+fn get_latest_toast(app: AppHandle) -> Option<ToastPayload> {
+    let tracker = app.state::<WindowTracker>();
+    tracker.latest_toast.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+fn start_work(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.begin_work())
+}
+
+#[tauri::command]
+fn toggle_pause(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.toggle_pause())
+}
+
+#[tauri::command]
+fn start_standing(app: AppHandle) -> UiSnapshot {
+    let today = storage::today_date_local();
+    run_engine_op(&app, |e, now| e.start_standing(now, today))
+}
+
+#[tauri::command]
+fn confirm_sit_down(app: AppHandle) -> UiSnapshot {
+    let today = storage::today_date_local();
+    run_engine_op(&app, |e, now| e.confirm_sit_down(now, today))
+}
+
+#[tauri::command]
+fn extend_sitting(app: AppHandle, minutes: f64) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.extend_sitting(minutes, true))
+}
+
+#[tauri::command]
+fn stand_more(app: AppHandle, minutes: f64) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.stand_more(minutes))
+}
+
+#[tauri::command]
+fn reset_sitting(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.reset_sitting())
+}
+
+#[tauri::command]
+fn suspend_minutes(app: AppHandle, minutes: f64) -> UiSnapshot {
+    run_engine_op(&app, |e, now| e.suspend(minutes, now))
+}
+
+#[tauri::command]
+fn suspend_until_tomorrow(app: AppHandle) -> UiSnapshot {
+    let local_now = Local::now();
+    run_engine_op(&app, |e, _| e.suspend_until_tomorrow(local_now))
+}
+
+#[tauri::command]
+fn extend_suspend(app: AppHandle, minutes: f64) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.extend_suspend(minutes))
+}
+
+#[tauri::command]
+fn resume_suspension(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, now| e.resume_from_suspension(false, now))
+}
+
+#[tauri::command]
+fn update_settings(app: AppHandle, settings: SettingsData) -> UiSnapshot {
+    run_engine_op(&app, |e, now| e.update_settings(settings, now))
+}
+
+#[tauri::command]
+fn toggle_mini_bar(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.toggle_mini_bar())
+}
+
+#[tauri::command]
+fn toggle_theme(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.toggle_theme())
+}
+
+fn complete_onboarding_internal(app: &AppHandle) -> UiSnapshot {
+    let first_time = {
+        let rt = app.state::<SharedRuntime>();
+        let guard = rt.engine.lock().unwrap();
+        !guard.store.onboarding_completed
+    };
+    if first_time {
+        windows::hide_main_window(app);
+    }
+    run_engine_op(app, |e, _| e.complete_onboarding())
+}
+
+#[tauri::command]
+fn complete_onboarding(app: AppHandle) -> UiSnapshot {
+    complete_onboarding_internal(&app)
+}
+
+#[tauri::command]
+fn open_onboarding(app: AppHandle) {
+    open_main(&app, "onboarding");
+    publish_snapshot(&app);
+}
+
+#[tauri::command]
+fn toggle_autostart(app: AppHandle) -> UiSnapshot {
+    let _ = toggle_autostart_internal(&app);
+    let snap = get_state(app.clone());
+    tray::update_tray(&app, &snap);
+    let _ = app.emit("state-updated", &snap);
+    snap
+}
+
+#[tauri::command]
+fn open_stats(app: AppHandle) {
+    open_main(&app, "stats");
+    publish_snapshot(&app);
+}
+
+#[tauri::command]
+fn open_settings(app: AppHandle) {
+    open_main(&app, "settings");
+    publish_snapshot(&app);
+}
+
+#[tauri::command]
+fn hide_main_window(app: AppHandle) {
+    windows::hide_main_window(&app);
+    finalize_main_hide(&app);
+}
+
+#[tauri::command]
+fn trigger_test_prompt(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, _| e.trigger_test_prompt())
+}
+
+#[tauri::command]
+fn dismiss_prompt_card(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, now| e.dismiss_prompt_card(now))
+}
+
+#[tauri::command]
+fn popup_minibar_menu(app: AppHandle) {
+    let Some(win) = app.get_webview_window("minibar") else {
+        return;
+    };
+    let snap = get_state(app.clone());
+    if let Ok(menu) = tray::build_context_menu(&app, &snap, true) {
+        let _ = win.popup_menu(&menu);
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    handle_menu_id(&app, "quit_app");
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let rt = app.state::<SharedRuntime>();
+            let tracker = app.state::<WindowTracker>();
+            let (onboarding_done, show, pos) = {
+                let guard = rt.engine.lock().unwrap();
+                (
+                    guard.store.onboarding_completed,
+                    guard.store.settings.show_mini_bar,
+                    guard.store.mini_bar_pos,
+                )
+            };
+            if !onboarding_done {
+                open_main(app, "onboarding");
+                publish_snapshot(app);
+                return;
+            }
+            if show {
+                windows::sync_minibar_visibility(app, true, pos, &tracker);
+            }
+            open_main(app, "stats");
+            publish_snapshot(app);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![]),
+        ))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        let today = storage::today_date_local();
+                        run_engine_op(app, |e, now| e.handle_shortcut(now, today));
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            get_latest_toast,
+            start_work,
+            toggle_pause,
+            start_standing,
+            confirm_sit_down,
+            extend_sitting,
+            stand_more,
+            reset_sitting,
+            suspend_minutes,
+            suspend_until_tomorrow,
+            extend_suspend,
+            resume_suspension,
+            update_settings,
+            toggle_mini_bar,
+            toggle_theme,
+            complete_onboarding,
+            open_onboarding,
+            toggle_autostart,
+            open_stats,
+            open_settings,
+            hide_main_window,
+            trigger_test_prompt,
+            dismiss_prompt_card,
+            popup_minibar_menu,
+            quit_app
+        ])
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let config_dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("sitreminder"));
+            let store = storage::load_store(&config_dir);
+            let now = now_unix_secs();
+            let mut engine = AppEngine::new(store, now);
+            engine.launch_at_login = app.autolaunch().is_enabled().unwrap_or(false);
+
+            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyS);
+            let shortcut_ok = match app.global_shortcut().register(shortcut) {
+                Ok(()) => true,
+                Err(err) => {
+                    eprintln!("Global shortcut registration warning: {err}");
+                    false
+                }
+            };
+            engine.shortcut_registered = shortcut_ok;
+
+            let initial_snap = engine.snapshot(now, storage::today_date_local());
+            let show_minibar = engine.store.settings.show_mini_bar;
+            let saved_pos = engine.store.mini_bar_pos;
+            let onboarding_completed = engine.store.onboarding_completed;
+
+            app.manage(SharedRuntime {
+                engine: Mutex::new(engine),
+                config_dir,
+                should_quit: AtomicBool::new(false),
+                last_tick_ts: Mutex::new(now),
+                last_persist_ts: Mutex::new(now),
+            });
+            app.manage(WindowTracker::default());
+            app.manage(Mutex::new(TrayCache::default()));
+
+            let handle = app.handle().clone();
+            windows::init_overlay_windows(&handle);
+
+            let _tray = tray::setup_tray(&handle, &initial_snap, |app_h, id| {
+                handle_menu_id(app_h, id);
+            })?;
+            tray::update_tray(&handle, &initial_snap);
+
+            if let Some(minibar) = app.get_webview_window("minibar") {
+                let app_for_move = handle.clone();
+                minibar.on_window_event(move |event| {
+                    if let WindowEvent::Moved(pos) = event {
+                        let tracker = app_for_move.state::<WindowTracker>();
+                        if !tracker.minibar_ready.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        let rt = app_for_move.state::<SharedRuntime>();
+                        let mut guard = rt.engine.lock().unwrap();
+                        guard.store.mini_bar_pos = Some(MiniBarPosition { x: pos.x, y: pos.y });
+                    }
+                });
+            }
+
+            if onboarding_completed {
+                let tracker = app.state::<WindowTracker>();
+                windows::sync_minibar_visibility(&handle, show_minibar, saved_pos, &tracker);
+
+                if std::env::args().any(|a| a == "--stats") {
+                    open_main(&handle, "stats");
+                }
+            } else {
+                open_main(&handle, "onboarding");
+            }
+
+            let tick_handle = handle.clone();
+            std::thread::spawn(move || {
+                let mut last_emit_key = String::new();
+                let mut tick_count: u64 = 0;
+                let mut cached_fullscreen = false;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    let rt = tick_handle.state::<SharedRuntime>();
+                    if rt.should_quit.load(Ordering::SeqCst) {
+                        break;
+                    }
+
+                    let now = now_unix_secs();
+                    let dt = {
+                        let mut last = rt.last_tick_ts.lock().unwrap();
+                        let delta = now - *last;
+                        *last = now;
+                        delta
+                    };
+                    let idle_secs = idle::seconds_since_last_input();
+                    if tick_count % 4 == 0 {
+                        let check_fs = {
+                            let guard = rt.engine.lock().unwrap();
+                            guard.store.settings.pause_in_fullscreen
+                        };
+                        cached_fullscreen = if check_fs {
+                            fullscreen::is_fullscreen_busy()
+                        } else {
+                            false
+                        };
+                    }
+                    tick_count = tick_count.wrapping_add(1);
+
+                    let today = storage::today_date_local();
+
+                    let (effects, snap) = {
+                        let mut guard = rt.engine.lock().unwrap();
+                        let fx = guard.tick(now, dt, idle_secs, cached_fullscreen, today);
+                        let snap = guard.snapshot(now, today);
+                        (fx, snap)
+                    };
+
+                    let has_effects = !effects.is_empty();
+                    execute_effects(&tick_handle, effects);
+                    tray::update_tray(&tick_handle, &snap);
+
+                    let emit_key = format!(
+                        "{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                        snap.phase,
+                        snap.away,
+                        snap.sit_prompted,
+                        snap.prompt_preview,
+                        snap.fullscreen_busy,
+                        snap.work_clock,
+                        snap.overtime_clock,
+                        snap.stand_clock,
+                        snap.suspend_text,
+                        snap.today.rounds,
+                        snap.today.stand_minutes,
+                        snap.today.sit_minutes,
+                    );
+                    if has_effects || emit_key != last_emit_key {
+                        last_emit_key = emit_key;
+                        let _ = tick_handle.emit("state-updated", &snap);
+                    }
+
+                    let should_periodic_persist = {
+                        let mut last_p = rt.last_persist_ts.lock().unwrap();
+                        if now - *last_p >= 15.0 {
+                            *last_p = now;
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if should_periodic_persist {
+                        persist_now(&rt);
+                    }
+                }
+            });
+
+            Ok(())
+        });
+
+    let app = builder
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = event {
+            let rt = app_handle.state::<SharedRuntime>();
+            if !rt.should_quit.load(Ordering::SeqCst) {
+                api.prevent_exit();
+            } else {
+                persist_now(&rt);
+            }
+        }
+    });
+}

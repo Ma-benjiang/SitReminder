@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capability for SitReminder windows","local":true,"windows":["minibar","prompt","toast","main"],"permissions":["core:default","core:window:allow-start-dragging","core:window:allow-close","core:window:allow-hide","core:window:allow-show","core:window:allow-set-focus","core:event:default"]}}

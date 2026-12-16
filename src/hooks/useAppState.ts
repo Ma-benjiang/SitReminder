@@ -1,0 +1,46 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { ThemeMode, UiSnapshot } from "../types";
+import { applyTheme } from "../utils/theme";
+
+export function useAppState(): UiSnapshot | null {
+  const [snap, setSnap] = useState<UiSnapshot | null>(null);
+  const themeRef = useRef<ThemeMode>("system");
+
+  useEffect(() => {
+    let active = true;
+
+    const applySnapshot = (next: UiSnapshot) => {
+      themeRef.current = next.settings.theme;
+      applyTheme(next.settings.theme);
+      document.documentElement.lang =
+        next.settings.language === "en" ? "en" : "zh-CN";
+      if (active) setSnap(next);
+    };
+
+    invoke<UiSnapshot>("get_state")
+      .then(applySnapshot)
+      .catch((err) => console.error("get_state error:", err));
+
+    const unlistenPromise = listen<UiSnapshot>("state-updated", (event) => {
+      applySnapshot(event.payload);
+    });
+
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemThemeChange = () => {
+      if (themeRef.current === "system") {
+        applyTheme("system");
+      }
+    };
+    mediaQuery.addEventListener("change", onSystemThemeChange);
+
+    return () => {
+      active = false;
+      mediaQuery.removeEventListener("change", onSystemThemeChange);
+      unlistenPromise.then((unlisten) => unlisten());
+    };
+  }, []);
+
+  return snap;
+}

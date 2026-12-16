@@ -1,0 +1,26 @@
+{
+  "name": "sit-reminder",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "deploy:mac": "pnpm tauri build --bundles app && (pkill -x sit-reminder || true) && sleep 0.4 && rm -rf /Applications/久坐提醒.app 久坐提醒.app && ditto src-tauri/target/release/bundle/macos/久坐提醒.app /Applications/久坐提醒.app && rm -rf src-tauri/target/release/bundle/macos/久坐提醒.app && open /Applications/久坐提醒.app"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "~2.12.5",
+    "lucide-react": "^1.92.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "~2.12.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.8.0",
+    "vite": "^8.4.4"
+  }
+}

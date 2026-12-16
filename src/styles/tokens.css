@@ -1,0 +1,91 @@
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Linear Design System Tokens — Dark (from DESIGN.md) */
+  --primary: #5e6ad2;
+  --on-primary: #ffffff;
+  --primary-hover: #828fff;
+  --primary-focus: #5e69d1;
+
+  --ink: #f7f8f8;
+  --ink-muted: #d0d6e0;
+  --ink-subtle: #8a8f98;
+  --ink-tertiary: #62666d;
+
+  --canvas: #010102;
+  --surface-1: #0f1011;
+  --surface-2: #141516;
+  --surface-3: #18191a;
+  --surface-4: #191a1b;
+
+  --hairline: #23252a;
+  --hairline-strong: #34343a;
+  --hairline-tertiary: #3e3e44;
+
+  --brand-secure: #7a7fad;
+  --brand-secure-hover: #9398c4;
+  --semantic-success: #27a644;
+
+  --chart-track: rgba(255, 255, 255, 0.025);
+  --top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --overlay-bg: #141516;
+  --overlay-card-bg: #0f1011;
+  --overlay-border: #2c2f36;
+  --overlay-border-strong: #3e4049;
+  --overlay-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --primary-border: rgba(255, 255, 255, 0.08);
+  --focus-ring: 0 0 0 2px rgba(94, 105, 209, 0.5);
+  --dot-halo: 0 0 0 2px rgba(94, 106, 210, 0.28);
+
+  --rounded-xs: 4px;
+  --rounded-sm: 6px;
+  --rounded-md: 8px;
+  --rounded-lg: 12px;
+  --rounded-pill: 9999px;
+
+  --font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Linear Design System Tokens — Light (derived from DESIGN.md inverse surfaces) */
+  --primary: #5e6ad2;
+  --on-primary: #ffffff;
+  --primary-hover: #4c58c4;
+  --primary-focus: #424db5;
+
+  --ink: #111318;
+  --ink-muted: #3c4149;
+  --ink-subtle: #666d78;
+  --ink-tertiary: #8d95a2;
+
+  --canvas: #f5f6f6;
+  --surface-1: #ffffff;
+  --surface-2: #f6f7f7;
+  --surface-3: #eceef1;
+  --surface-4: #e4e7ec;
+
+  --hairline: #e2e5eb;
+  --hairline-strong: #cdd3dd;
+  --hairline-tertiary: #b8c0ce;
+
+  --brand-secure: #8f95c4;
+  --brand-secure-hover: #757cb5;
+  --semantic-success: #22963d;
+
+  --chart-track: rgba(17, 19, 24, 0.035);
+  --top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --overlay-bg: #ffffff;
+  --overlay-card-bg: #ffffff;
+  --overlay-border: #c5ccd8;
+  --overlay-border-strong: #9ea8b8;
+  --overlay-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(17, 19, 24, 0.035);
+  --primary-border: rgba(0, 0, 0, 0.08);
+  --focus-ring: 0 0 0 2px rgba(94, 106, 210, 0.38);
+  --dot-halo: 0 0 0 2px rgba(94, 106, 210, 0.22);
+}

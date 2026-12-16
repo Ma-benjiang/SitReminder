@@ -1,0 +1,1314 @@
+use crate::i18n;
+use crate::model::{
+    Language, PersistedStore, Phase, SettingsData, ThemeMode, ToastPayload, UiSnapshot,
+};
+use crate::sound::SoundKind;
+use crate::storage::{
+    active_days_last, day_stat_from_record, format_day_key, last_n_days_summary, recent_days,
+    total_stats,
+};
+use chrono::{DateTime, Duration, Local, NaiveDate, NaiveTime, TimeZone};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SideEffect {
+    PlaySound(SoundKind),
+    Beep,
+    ShowPrompt,
+    HidePrompt,
+    ShowToast(ToastPayload),
+    SendNotificationOrToast {
+        notify_title: String,
+        fallback_toast: ToastPayload,
+    },
+    SyncMiniBar,
+    SyncTheme(ThemeMode),
+    SyncLanguage(Language),
+    Persist,
+}
+
+pub struct AppEngine {
+    pub store: PersistedStore,
+    pub phase: Phase,
+    pub work_elapsed: f64,
+    pub sit_extra_minutes: f64,
+    pub pre_stand_work_elapsed: Option<f64>,
+    pub pre_stand_sit_extra: f64,
+    pub stand_start_ts: Option<f64>,
+    pub stand_extra_minutes: f64,
+    pub sit_prompted: bool,
+    pub prompt_preview: bool,
+    pub paused_remaining: f64,
+    pub away: bool,
+    pub prompt_auto_dismiss_at: Option<f64>,
+    pub stand_nudge_at: Option<f64>,
+    pub fullscreen_busy: bool,
+    pub shortcut_registered: bool,
+    pub launch_at_login: bool,
+}
+
+impl AppEngine {
+    pub fn new(mut store: PersistedStore, now_ts: f64) -> Self {
+        let mut phase = if store.onboarding_completed {
+            Phase::Working
+        } else {
+            Phase::Idle
+        };
+        if let Some(until) = store.suspend_until_ts {
+            if until > now_ts && store.onboarding_completed {
+                phase = Phase::Suspended;
+            } else {
+                store.suspend_until_ts = None;
+            }
+        }
+        Self {
+            store,
+            phase,
+            work_elapsed: 0.0,
+            sit_extra_minutes: 0.0,
+            pre_stand_work_elapsed: None,
+            pre_stand_sit_extra: 0.0,
+            stand_start_ts: None,
+            stand_extra_minutes: 0.0,
+            sit_prompted: false,
+            prompt_preview: false,
+            paused_remaining: 0.0,
+            away: false,
+            prompt_auto_dismiss_at: None,
+            stand_nudge_at: None,
+            fullscreen_busy: false,
+            shortcut_registered: true,
+            launch_at_login: false,
+        }
+    }
+
+    pub fn work_target_secs(&self) -> f64 {
+        (self.store.settings.work_minutes.round().max(1.0) + self.sit_extra_minutes) * 60.0
+    }
+
+    pub fn stand_target_secs(&self) -> f64 {
+        (self.store.settings.stand_minutes + self.stand_extra_minutes) * 60.0
+    }
+
+    pub fn remaining_work(&self) -> f64 {
+        (self.work_target_secs() - self.work_elapsed).max(0.0)
+    }
+
+    pub fn stood_secs(&self, now_ts: f64) -> f64 {
+        match self.stand_start_ts {
+            Some(start) => (now_ts - start).max(0.0),
+            None => 0.0,
+        }
+    }
+
+    pub fn suspend_remaining_secs(&self, now_ts: f64) -> f64 {
+        match self.store.suspend_until_ts {
+            Some(until) => (until - now_ts).max(0.0),
+            None => 0.0,
+        }
+    }
+
+    pub fn away_reset_threshold_secs(&self) -> f64 {
+        let pause_mins = self.store.settings.idle_pause_minutes;
+        let stand_mins = self.store.settings.stand_minutes.clamp(5.0, 15.0);
+        stand_mins.max(pause_mins) * 60.0
+    }
+
+    pub fn tick(
+        &mut self,
+        now_ts: f64,
+        dt_secs: f64,
+        idle_secs: f64,
+        fullscreen_busy: bool,
+        today: NaiveDate,
+    ) -> Vec<SideEffect> {
+        let mut effects = Vec::new();
+        if dt_secs <= 0.0 {
+            return effects;
+        }
+
+        let reset_threshold = self.away_reset_threshold_secs();
+
+        // 合盖休眠 / 长时间挂起回来：这段时间不算久坐，超过阈值则直接开启新一轮
+        if dt_secs > 30.0 {
+            if let Some(s) = self.stand_start_ts {
+                self.stand_start_ts = Some(s + dt_secs);
+            }
+            if self.phase == Phase::Standing && dt_secs >= 30.0 * 60.0 {
+                effects.extend(self.auto_finish_standing_silently(now_ts, today));
+                return effects;
+            }
+            if dt_secs >= reset_threshold {
+                match self.phase {
+                    Phase::Working => {
+                        self.work_elapsed = 0.0;
+                        self.sit_extra_minutes = 0.0;
+                    }
+                    Phase::Prompted => {
+                        self.work_elapsed = 0.0;
+                        self.sit_extra_minutes = 0.0;
+                        self.prompt_auto_dismiss_at = None;
+                        self.phase = Phase::Working;
+                        effects.push(SideEffect::HidePrompt);
+                    }
+                    Phase::Paused => {
+                        self.work_elapsed = 0.0;
+                        self.sit_extra_minutes = 0.0;
+                        self.paused_remaining = self.work_target_secs();
+                    }
+                    Phase::Suspended => {
+                        self.store.suspended_remaining = 0.0;
+                        self.store.suspend_from_prompted = false;
+                    }
+                    Phase::Idle | Phase::Standing => {}
+                }
+            }
+            if self.phase == Phase::Suspended {
+                if let Some(until) = self.store.suspend_until_ts {
+                    if now_ts >= until {
+                        effects.extend(self.resume_from_suspension(true, now_ts));
+                    }
+                }
+            }
+            return effects;
+        }
+
+        self.away = idle_secs >= self.store.settings.idle_pause_minutes * 60.0;
+        self.fullscreen_busy = self.store.settings.pause_in_fullscreen && fullscreen_busy;
+
+        if self.phase == Phase::Suspended {
+            if let Some(until) = self.store.suspend_until_ts {
+                if now_ts < until {
+                    return effects;
+                }
+            }
+            effects.extend(self.resume_from_suspension(true, now_ts));
+        }
+
+        if self.away && idle_secs >= reset_threshold {
+            match self.phase {
+                Phase::Working if self.work_elapsed > 0.0 || self.sit_extra_minutes > 0.0 => {
+                    self.work_elapsed = 0.0;
+                    self.sit_extra_minutes = 0.0;
+                }
+                Phase::Prompted => {
+                    self.work_elapsed = 0.0;
+                    self.sit_extra_minutes = 0.0;
+                    self.prompt_auto_dismiss_at = None;
+                    self.phase = Phase::Working;
+                    effects.push(SideEffect::HidePrompt);
+                }
+                Phase::Standing if idle_secs >= reset_threshold.max(15.0 * 60.0) => {
+                    if let Some(s) = self.stand_start_ts {
+                        self.stand_start_ts = Some(s + dt_secs);
+                    }
+                    effects.extend(self.auto_finish_standing_silently(now_ts, today));
+                    return effects;
+                }
+                _ => {}
+            }
+        }
+
+        let day_key = format_day_key(today);
+        match self.phase {
+            Phase::Working => {
+                if !self.away {
+                    self.work_elapsed += dt_secs;
+                    let rec = self.store.days.entry(day_key).or_default();
+                    rec.sit_seconds += dt_secs;
+                    if self.work_elapsed >= self.work_target_secs() && !self.fullscreen_busy {
+                        effects.extend(self.prompt_stand_up(now_ts));
+                    }
+                }
+            }
+            Phase::Prompted => {
+                if !self.away {
+                    self.work_elapsed += dt_secs;
+                    let rec = self.store.days.entry(day_key).or_default();
+                    rec.sit_seconds += dt_secs;
+                }
+                if self.fullscreen_busy {
+                    self.prompt_auto_dismiss_at = None;
+                    self.phase = Phase::Working;
+                    effects.push(SideEffect::HidePrompt);
+                } else if let Some(dismiss_at) = self.prompt_auto_dismiss_at {
+                    if now_ts >= dismiss_at {
+                        effects.extend(self.extend_sitting(5.0, true));
+                    }
+                }
+            }
+            Phase::Standing => {
+                if self.away {
+                    if let Some(s) = self.stand_start_ts {
+                        self.stand_start_ts = Some(s + dt_secs);
+                    }
+                } else {
+                    let rec = self.store.days.entry(day_key).or_default();
+                    rec.stand_seconds += dt_secs;
+                    let elapsed = self.stood_secs(now_ts);
+                    if !self.sit_prompted && elapsed >= self.stand_target_secs() {
+                        if !self.fullscreen_busy {
+                            self.sit_prompted = true;
+                            effects.extend(self.prompt_sit_down(now_ts, elapsed));
+                        }
+                    } else if self.sit_prompted {
+                        if self.fullscreen_busy && self.prompt_auto_dismiss_at.is_some() {
+                            self.prompt_auto_dismiss_at = None;
+                            effects.push(SideEffect::HidePrompt);
+                        } else if let Some(dismiss_at) = self.prompt_auto_dismiss_at {
+                            if now_ts >= dismiss_at {
+                                self.prompt_auto_dismiss_at = None;
+                                self.stand_nudge_at = Some(now_ts + 15.0 * 60.0);
+                                effects.push(SideEffect::HidePrompt);
+                            }
+                        } else if let Some(nudge_at) = self.stand_nudge_at {
+                            if now_ts >= nudge_at && !self.fullscreen_busy {
+                                self.stand_nudge_at = None;
+                                effects.extend(self.prompt_sit_down(now_ts, elapsed));
+                            }
+                        }
+                    }
+                }
+            }
+            Phase::Idle | Phase::Paused | Phase::Suspended => {}
+        }
+
+        effects
+    }
+
+    fn auto_finish_standing_silently(
+        &mut self,
+        now_ts: f64,
+        today: NaiveDate,
+    ) -> Vec<SideEffect> {
+        let stood = self.stood_secs(now_ts);
+        let key = format_day_key(today);
+        if stood >= 15.0 {
+            let rec = self.store.days.entry(key).or_default();
+            rec.stand_count += 1;
+            if stood > rec.stand_max_seconds {
+                rec.stand_max_seconds = stood;
+            }
+            rec.last_stand_ts = Some(now_ts as i64);
+        } else if let Some(rec) = self.store.days.get_mut(&key) {
+            rec.rounds = rec.rounds.saturating_sub(1);
+            rec.stand_seconds = (rec.stand_seconds - stood).max(0.0);
+        }
+        let mut effects = self.begin_work();
+        effects.push(SideEffect::Persist);
+        effects
+    }
+
+    pub fn begin_work(&mut self) -> Vec<SideEffect> {
+        self.phase = Phase::Working;
+        self.work_elapsed = 0.0;
+        self.sit_extra_minutes = 0.0;
+        self.pre_stand_work_elapsed = None;
+        self.pre_stand_sit_extra = 0.0;
+        self.stand_start_ts = None;
+        self.stand_extra_minutes = 0.0;
+        self.sit_prompted = false;
+        self.prompt_preview = false;
+        self.prompt_auto_dismiss_at = None;
+        self.stand_nudge_at = None;
+        vec![SideEffect::HidePrompt]
+    }
+
+    fn emit_corner_or_notification(
+        &mut self,
+        now_ts: f64,
+        sound: SoundKind,
+        notify_title: String,
+        fallback_toast: ToastPayload,
+    ) -> Vec<SideEffect> {
+        let mut effects = vec![SideEffect::HidePrompt];
+        if self.store.settings.play_sound {
+            effects.push(SideEffect::PlaySound(sound));
+        }
+        if self.store.settings.show_overlay {
+            self.prompt_preview = false;
+            self.prompt_auto_dismiss_at = Some(now_ts + 90.0);
+            effects.push(SideEffect::ShowPrompt);
+        } else if self.store.settings.use_notification {
+            effects.push(SideEffect::SendNotificationOrToast {
+                notify_title,
+                fallback_toast,
+            });
+        } else {
+            effects.push(SideEffect::ShowToast(fallback_toast));
+        }
+        effects
+    }
+
+    pub fn prompt_stand_up(&mut self, now_ts: f64) -> Vec<SideEffect> {
+        self.phase = Phase::Prompted;
+        self.prompt_preview = false;
+        self.prompt_auto_dismiss_at = None;
+        let lang = self.store.settings.language;
+        let sit = (self.work_elapsed / 60.0) as u32;
+        let title = i18n::prompt_stand_up_title(lang);
+        let body = i18n::prompt_stand_up_body(sit, lang);
+        let fallback = ToastPayload {
+            title: title.clone(),
+            body,
+            seconds: 8,
+            variant: "primary".into(),
+        };
+        self.emit_corner_or_notification(now_ts, SoundKind::Chime, title, fallback)
+    }
+
+    pub fn extend_sitting(&mut self, minutes: f64, announce: bool) -> Vec<SideEffect> {
+        self.sit_extra_minutes += minutes;
+        self.phase = Phase::Working;
+        self.prompt_preview = false;
+        self.prompt_auto_dismiss_at = None;
+        let mut effects = vec![SideEffect::HidePrompt];
+        if announce {
+            let lang = self.store.settings.language;
+            effects.push(SideEffect::ShowToast(ToastPayload {
+                title: i18n::extend_sitting_title(minutes as u32, lang),
+                body: i18n::extend_sitting_body(platform_shortcut(), lang),
+                seconds: 3,
+                variant: "muted".into(),
+            }));
+        }
+        effects
+    }
+
+    pub fn start_standing(&mut self, now_ts: f64, today: NaiveDate) -> Vec<SideEffect> {
+        self.pre_stand_work_elapsed = Some(self.work_elapsed);
+        self.pre_stand_sit_extra = self.sit_extra_minutes;
+        self.phase = Phase::Standing;
+        self.stand_start_ts = Some(now_ts);
+        self.stand_extra_minutes = 0.0;
+        self.sit_prompted = false;
+        self.prompt_preview = false;
+        self.prompt_auto_dismiss_at = None;
+        self.stand_nudge_at = None;
+
+        let rec = self.store.days.entry(format_day_key(today)).or_default();
+        rec.rounds += 1;
+
+        let mut effects = vec![SideEffect::HidePrompt, SideEffect::Persist];
+        if self.store.settings.play_sound {
+            effects.push(SideEffect::PlaySound(SoundKind::Start));
+        }
+        let lang = self.store.settings.language;
+        effects.push(SideEffect::ShowToast(ToastPayload {
+            title: i18n::start_standing_title(lang),
+            body: i18n::start_standing_body(platform_shortcut(), lang),
+            seconds: 3,
+            variant: "primary".into(),
+        }));
+        effects
+    }
+
+    fn prompt_sit_down(&mut self, now_ts: f64, elapsed: f64) -> Vec<SideEffect> {
+        let lang = self.store.settings.language;
+        let minutes = (elapsed / 60.0) as u32;
+        let next = self.store.settings.work_minutes.round().max(1.0) as u32;
+        let notify_title = i18n::prompt_sit_down_notify_title(lang);
+        let fallback = ToastPayload {
+            title: i18n::prompt_sit_down_toast_title(lang),
+            body: i18n::prompt_sit_down_body(minutes, next, platform_shortcut(), lang),
+            seconds: 8,
+            variant: "primary".into(),
+        };
+        self.emit_corner_or_notification(now_ts, SoundKind::Confirm, notify_title, fallback)
+    }
+
+    pub fn confirm_sit_down(&mut self, now_ts: f64, today: NaiveDate) -> Vec<SideEffect> {
+        let stood = self.stood_secs(now_ts);
+        let lang = self.store.settings.language;
+
+        if stood < 15.0 {
+            if let Some(rec) = self.store.days.get_mut(&format_day_key(today)) {
+                rec.rounds = rec.rounds.saturating_sub(1);
+                rec.stand_seconds = (rec.stand_seconds - stood).max(0.0);
+            }
+            let restored_elapsed = self.pre_stand_work_elapsed.take().unwrap_or(0.0);
+            let restored_extra = self.pre_stand_sit_extra;
+            self.pre_stand_sit_extra = 0.0;
+
+            let mut effects = self.begin_work();
+            self.sit_extra_minutes = restored_extra;
+            self.work_elapsed = restored_elapsed;
+            if self.work_elapsed >= self.work_target_secs() {
+                self.sit_extra_minutes += 5.0;
+            }
+            effects.push(SideEffect::Persist);
+            effects.push(SideEffect::ShowToast(ToastPayload {
+                title: i18n::stand_cancelled_title(lang),
+                body: i18n::stand_cancelled_body(lang),
+                seconds: 3,
+                variant: "muted".into(),
+            }));
+            return effects;
+        }
+
+        self.pre_stand_work_elapsed = None;
+        self.pre_stand_sit_extra = 0.0;
+
+        if stood > 0.0 {
+            let rec = self.store.days.entry(format_day_key(today)).or_default();
+            rec.stand_count += 1;
+            if stood > rec.stand_max_seconds {
+                rec.stand_max_seconds = stood;
+            }
+            rec.last_stand_ts = Some(now_ts as i64);
+        }
+
+        let next = self.store.settings.work_minutes.round().max(1.0) as u32;
+
+        let mut effects = vec![SideEffect::HidePrompt, SideEffect::Persist];
+        if self.store.settings.play_sound {
+            effects.push(SideEffect::PlaySound(SoundKind::Confirm));
+        }
+        effects.push(SideEffect::ShowToast(ToastPayload {
+            title: i18n::confirm_sit_title(lang),
+            body: i18n::confirm_sit_body(stood, next, lang),
+            seconds: 4,
+            variant: "success".into(),
+        }));
+        effects.extend(self.begin_work());
+        effects
+    }
+
+    pub fn toggle_pause(&mut self) -> Vec<SideEffect> {
+        match self.phase {
+            Phase::Working => {
+                self.paused_remaining = self.remaining_work();
+                self.phase = Phase::Paused;
+            }
+            Phase::Paused => {
+                self.work_elapsed = (self.work_target_secs() - self.paused_remaining).max(0.0);
+                self.phase = Phase::Working;
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    pub fn reset_sitting(&mut self) -> Vec<SideEffect> {
+        if !matches!(self.phase, Phase::Working | Phase::Paused | Phase::Prompted) {
+            return Vec::new();
+        }
+        self.work_elapsed = 0.0;
+        self.sit_extra_minutes = 0.0;
+        self.pre_stand_work_elapsed = None;
+        self.pre_stand_sit_extra = 0.0;
+        self.prompt_preview = false;
+        self.prompt_auto_dismiss_at = None;
+        let mut effects = Vec::new();
+        if self.phase == Phase::Prompted {
+            self.phase = Phase::Working;
+            effects.push(SideEffect::HidePrompt);
+        }
+        let m = self.store.settings.work_minutes.round().max(1.0) as u32;
+        let lang = self.store.settings.language;
+        effects.push(SideEffect::ShowToast(ToastPayload {
+            title: i18n::reset_sitting_title(lang),
+            body: i18n::reset_sitting_body(m, lang),
+            seconds: 3,
+            variant: "muted".into(),
+        }));
+        effects
+    }
+
+    pub fn stand_more(&mut self, minutes: f64) -> Vec<SideEffect> {
+        self.stand_extra_minutes += minutes;
+        self.sit_prompted = false;
+        self.prompt_auto_dismiss_at = None;
+        self.stand_nudge_at = None;
+        let lang = self.store.settings.language;
+        vec![
+            SideEffect::HidePrompt,
+            SideEffect::ShowToast(ToastPayload {
+                title: i18n::stand_more_title(minutes as u32, lang),
+                body: i18n::stand_more_body(lang),
+                seconds: 3,
+                variant: "primary".into(),
+            }),
+        ]
+    }
+
+    pub fn suspend(&mut self, minutes: f64, now_ts: f64) -> Vec<SideEffect> {
+        self.store.suspend_from_prompted = self.phase == Phase::Prompted;
+        if self.phase == Phase::Working {
+            self.store.suspended_remaining = self.remaining_work();
+        } else if self.phase == Phase::Paused {
+            self.store.suspended_remaining = self.paused_remaining;
+        }
+        self.prompt_preview = false;
+        let mut effects = Vec::new();
+        if matches!(self.phase, Phase::Standing | Phase::Prompted) {
+            self.prompt_auto_dismiss_at = None;
+            effects.push(SideEffect::HidePrompt);
+        } else {
+            effects.push(SideEffect::HidePrompt);
+        }
+        self.store.suspend_until_ts = Some(now_ts + minutes * 60.0);
+        self.phase = Phase::Suspended;
+        effects.push(SideEffect::Persist);
+        effects
+    }
+
+    pub fn suspend_until_tomorrow(&mut self, now_local: DateTime<Local>) -> Vec<SideEffect> {
+        let tomorrow = now_local.date_naive() + Duration::days(1);
+        let naive = tomorrow.and_time(NaiveTime::from_hms_opt(8, 0, 0).unwrap());
+        let target_ts = Local
+            .from_local_datetime(&naive)
+            .earliest()
+            .map(|dt| dt.timestamp() as f64)
+            .unwrap_or_else(|| now_local.timestamp() as f64 + 8.0 * 3600.0);
+        let now_ts = now_local.timestamp() as f64;
+        let minutes = ((target_ts - now_ts) / 60.0).max(1.0);
+        self.suspend(minutes, now_ts)
+    }
+
+    pub fn extend_suspend(&mut self, minutes: f64) -> Vec<SideEffect> {
+        if let Some(until) = self.store.suspend_until_ts {
+            self.store.suspend_until_ts = Some(until + minutes * 60.0);
+            return vec![SideEffect::Persist];
+        }
+        Vec::new()
+    }
+
+    pub fn resume_from_suspension(&mut self, announce: bool, now_ts: f64) -> Vec<SideEffect> {
+        let saved_left = self.store.suspended_remaining;
+        self.store.suspended_remaining = 0.0;
+        self.store.suspend_until_ts = None;
+
+        if self.phase == Phase::Suspended {
+            if self.store.suspend_from_prompted {
+                self.store.suspend_from_prompted = false;
+                let mut effects = self.prompt_stand_up(now_ts);
+                effects.push(SideEffect::Persist);
+                return effects;
+            }
+            self.phase = Phase::Working;
+            let target = self.work_target_secs();
+            let left = if saved_left > 5.0 {
+                saved_left.min(target)
+            } else {
+                target
+            };
+            self.work_elapsed = (target - left).max(0.0);
+        }
+
+        let mut effects = vec![SideEffect::Persist];
+        if announce {
+            let m = self.store.settings.work_minutes.round().max(1.0) as u32;
+            let lang = self.store.settings.language;
+            effects.push(SideEffect::ShowToast(ToastPayload {
+                title: i18n::resumed_title(lang),
+                body: i18n::resumed_body(m, lang),
+                seconds: 3,
+                variant: "muted".into(),
+            }));
+        }
+        effects
+    }
+
+    pub fn handle_shortcut(&mut self, now_ts: f64, today: NaiveDate) -> Vec<SideEffect> {
+        match self.phase {
+            Phase::Working | Phase::Prompted | Phase::Paused => self.start_standing(now_ts, today),
+            Phase::Standing => self.confirm_sit_down(now_ts, today),
+            Phase::Idle | Phase::Suspended => vec![SideEffect::Beep],
+        }
+    }
+
+    pub fn update_settings(&mut self, next: SettingsData, now_ts: f64) -> Vec<SideEffect> {
+        let prev_mini_bar = self.store.settings.show_mini_bar;
+        let prev_theme = self.store.settings.theme;
+        let prev_lang = self.store.settings.language;
+        self.store.settings = SettingsData {
+            work_minutes: next.work_minutes.clamp(10.0, 120.0),
+            stand_minutes: next.stand_minutes.clamp(1.0, 30.0),
+            idle_pause_minutes: next.idle_pause_minutes.clamp(1.0, 15.0),
+            show_overlay: next.show_overlay,
+            pause_in_fullscreen: next.pause_in_fullscreen,
+            play_sound: next.play_sound,
+            show_mini_bar: next.show_mini_bar,
+            use_notification: next.use_notification,
+            theme: next.theme,
+            language: next.language,
+        };
+
+        if !self.store.settings.pause_in_fullscreen {
+            self.fullscreen_busy = false;
+        }
+
+        let mut effects = vec![SideEffect::Persist];
+        if prev_mini_bar != self.store.settings.show_mini_bar {
+            effects.push(SideEffect::SyncMiniBar);
+        }
+        if prev_theme != self.store.settings.theme {
+            effects.push(SideEffect::SyncTheme(self.store.settings.theme));
+        }
+        if prev_lang != self.store.settings.language {
+            effects.push(SideEffect::SyncLanguage(self.store.settings.language));
+        }
+
+        match self.phase {
+            Phase::Working => {
+                if self.work_elapsed >= self.work_target_secs() && !self.fullscreen_busy {
+                    effects.extend(self.prompt_stand_up(now_ts));
+                }
+            }
+            Phase::Paused => {
+                self.paused_remaining = self.remaining_work();
+            }
+            Phase::Prompted => {
+                if self.work_elapsed < self.work_target_secs() {
+                    self.phase = Phase::Working;
+                    self.prompt_auto_dismiss_at = None;
+                    effects.push(SideEffect::HidePrompt);
+                }
+            }
+            Phase::Standing => {
+                let stood = self.stood_secs(now_ts);
+                if self.sit_prompted && stood < self.stand_target_secs() {
+                    self.sit_prompted = false;
+                    self.stand_nudge_at = None;
+                    if self.prompt_auto_dismiss_at.is_some() {
+                        self.prompt_auto_dismiss_at = None;
+                        effects.push(SideEffect::HidePrompt);
+                    }
+                }
+                if !self.sit_prompted && stood >= self.stand_target_secs() && !self.fullscreen_busy
+                {
+                    self.sit_prompted = true;
+                    effects.extend(self.prompt_sit_down(now_ts, stood));
+                }
+            }
+            Phase::Idle | Phase::Suspended => {}
+        }
+
+        effects
+    }
+
+    pub fn toggle_mini_bar(&mut self) -> Vec<SideEffect> {
+        self.store.settings.show_mini_bar = !self.store.settings.show_mini_bar;
+        vec![SideEffect::SyncMiniBar, SideEffect::Persist]
+    }
+
+    pub fn set_theme(&mut self, next: ThemeMode) -> Vec<SideEffect> {
+        if self.store.settings.theme == next {
+            return Vec::new();
+        }
+        self.store.settings.theme = next;
+        vec![SideEffect::SyncTheme(next), SideEffect::Persist]
+    }
+
+    pub fn toggle_theme(&mut self) -> Vec<SideEffect> {
+        let next = match self.store.settings.theme {
+            ThemeMode::System => ThemeMode::Dark,
+            ThemeMode::Dark => ThemeMode::Light,
+            ThemeMode::Light => ThemeMode::System,
+        };
+        self.set_theme(next)
+    }
+
+    pub fn complete_onboarding(&mut self) -> Vec<SideEffect> {
+        let first_time = !self.store.onboarding_completed;
+        self.store.onboarding_completed = true;
+        self.prompt_preview = false;
+        let mut effects = vec![SideEffect::HidePrompt];
+        if self.phase == Phase::Idle {
+            effects.extend(self.begin_work());
+        }
+        if first_time {
+            effects.push(SideEffect::SyncMiniBar);
+            effects.push(SideEffect::Persist);
+        }
+        effects
+    }
+
+    /// 预览提醒效果，不污染真实计时状态与统计数据
+    pub fn trigger_test_prompt(&mut self) -> Vec<SideEffect> {
+        let mut effects = Vec::new();
+        if self.store.settings.play_sound {
+            effects.push(SideEffect::PlaySound(SoundKind::Chime));
+        }
+
+        let lang = self.store.settings.language;
+        if self.store.settings.show_overlay {
+            if self.phase != Phase::Prompted {
+                self.prompt_preview = true;
+            }
+            effects.push(SideEffect::ShowPrompt);
+        } else {
+            let title = i18n::preview_prompt_title(lang);
+            let body = i18n::preview_prompt_body(lang);
+            let fallback = ToastPayload {
+                title: title.clone(),
+                body,
+                seconds: 6,
+                variant: "primary".into(),
+            };
+            if self.store.settings.use_notification {
+                effects.push(SideEffect::SendNotificationOrToast {
+                    notify_title: title,
+                    fallback_toast: fallback,
+                });
+            } else {
+                effects.push(SideEffect::ShowToast(fallback));
+            }
+        }
+        effects
+    }
+
+    pub fn dismiss_prompt_card(&mut self, now_ts: f64) -> Vec<SideEffect> {
+        if self.prompt_preview {
+            self.prompt_preview = false;
+            return vec![SideEffect::HidePrompt];
+        }
+        if self.phase == Phase::Prompted {
+            return self.extend_sitting(5.0, true);
+        }
+        if self.phase == Phase::Standing {
+            self.prompt_auto_dismiss_at = None;
+            self.stand_nudge_at = Some(now_ts + 15.0 * 60.0);
+            return vec![SideEffect::HidePrompt];
+        }
+        vec![SideEffect::HidePrompt]
+    }
+
+    pub fn snapshot(&self, now_ts: f64, today: NaiveDate) -> UiSnapshot {
+        let stood = self.stood_secs(now_ts);
+        let suspend_rem = self.suspend_remaining_secs(now_ts);
+        let overtime = (self.work_elapsed - self.work_target_secs()).max(0.0);
+
+        let today_key = format_day_key(today);
+        let today_dto = day_stat_from_record(today, today, self.store.days.get(&today_key));
+        let recent_7 = recent_days(&self.store, today, 7);
+        let (week_rounds, week_stand_minutes) = last_n_days_summary(&self.store, today, 7);
+        let (total_rounds, total_stand_minutes) = total_stats(&self.store);
+        let active_days_30 = active_days_last(&self.store, today, 30);
+
+        let suspend_clock = format_clock(suspend_rem);
+        let suspend_text =
+            i18n::format_suspend_duration(suspend_rem, &suspend_clock, self.store.settings.language);
+
+        UiSnapshot {
+            phase: self.phase,
+            away: self.away,
+            sit_prompted: self.sit_prompted,
+            prompt_preview: self.prompt_preview,
+            onboarding_completed: self.store.onboarding_completed,
+            fullscreen_busy: self.fullscreen_busy,
+            shortcut_registered: self.shortcut_registered,
+            work_elapsed_secs: self.work_elapsed,
+            work_target_secs: self.work_target_secs(),
+            stood_secs: stood,
+            stand_target_secs: self.stand_target_secs(),
+            suspend_remaining_secs: suspend_rem,
+            work_clock: format_clock(self.work_elapsed),
+            overtime_clock: format_clock(overtime),
+            stand_clock: format_clock(stood),
+            suspend_text,
+            shortcut_label: platform_shortcut().into(),
+            platform: platform_name().into(),
+            launch_at_login: self.launch_at_login,
+            settings: self.store.settings.clone(),
+            today: today_dto,
+            recent_7_days: recent_7,
+            week_rounds,
+            week_stand_minutes,
+            total_rounds,
+            total_stand_minutes,
+            active_days_30,
+        }
+    }
+}
+
+pub fn format_clock(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    format!("{:02}:{:02}", s / 60, s % 60)
+}
+
+fn platform_shortcut() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌃⌥S"
+    } else {
+        "Ctrl+Alt+S"
+    }
+}
+
+fn platform_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "other"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_date() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 16).unwrap()
+    }
+
+    fn new_engine(now: f64) -> AppEngine {
+        let mut store = PersistedStore::default();
+        store.onboarding_completed = true;
+        AppEngine::new(store, now)
+    }
+
+    #[test]
+    fn working_transitions_to_prompted_and_auto_extends_after_90s() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 10.0;
+
+        let mut t = 1000.0;
+        for _ in 0..20 {
+            t += 29.95;
+            engine.tick(t, 29.95, 0.0, false, test_date());
+        }
+        assert_eq!(engine.phase, Phase::Working);
+
+        t += 5.0;
+        let fx = engine.tick(t, 5.0, 0.0, false, test_date());
+        assert_eq!(engine.phase, Phase::Prompted);
+        assert!(fx.contains(&SideEffect::ShowPrompt));
+
+        let sit_before = engine.work_elapsed;
+        for _ in 0..3 {
+            t += 25.0;
+            engine.tick(t, 25.0, 0.0, false, test_date());
+        }
+        assert!(engine.work_elapsed > sit_before + 70.0);
+        assert_eq!(engine.phase, Phase::Prompted);
+
+        t += 20.0;
+        let fx2 = engine.tick(t, 20.0, 0.0, false, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.sit_extra_minutes, 5.0);
+        assert!(fx2.contains(&SideEffect::HidePrompt));
+    }
+
+    #[test]
+    fn away_freezes_sitting_and_sleep_skips_duration() {
+        let mut engine = new_engine(1000.0);
+
+        engine.tick(1005.0, 5.0, 120.0, false, test_date());
+        assert!(engine.away);
+        assert_eq!(engine.work_elapsed, 0.0);
+
+        engine.start_standing(1005.0, test_date());
+        assert_eq!(engine.phase, Phase::Standing);
+        engine.tick(1605.0, 600.0, 0.0, false, test_date());
+
+        assert!((engine.stood_secs(1605.0) - 0.0).abs() < 0.001);
+        let rec = &engine.store.days["2026-12-16"];
+        assert_eq!(rec.rounds, 1);
+        assert_eq!(rec.stand_seconds, 0.0);
+    }
+
+    #[test]
+    fn standing_prompts_sit_down_and_records_stats() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.stand_minutes = 1.0;
+
+        engine.start_standing(1000.0, test_date());
+        assert_eq!(engine.phase, Phase::Standing);
+        assert!(!engine.sit_prompted);
+
+        engine.tick(1025.0, 25.0, 0.0, false, test_date());
+        engine.tick(1050.0, 25.0, 0.0, false, test_date());
+        let fx = engine.tick(1065.0, 15.0, 0.0, false, test_date());
+        assert!(engine.sit_prompted);
+        assert!(fx.contains(&SideEffect::ShowPrompt));
+
+        let fx_sit = engine.confirm_sit_down(1070.0, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.work_elapsed, 0.0);
+        assert!(fx_sit.contains(&SideEffect::Persist));
+
+        let rec = &engine.store.days["2026-12-16"];
+        assert_eq!(rec.rounds, 1);
+        assert_eq!(rec.stand_count, 1);
+        assert!((rec.stand_max_seconds - 70.0).abs() < 0.01);
+        assert!((rec.stand_seconds - 65.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn suspension_persists_across_restart_and_resumes_remaining() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 50.0;
+        engine.work_elapsed = 20.0 * 60.0;
+
+        engine.suspend(30.0, 1000.0);
+        assert_eq!(engine.phase, Phase::Suspended);
+
+        let restarted = AppEngine::new(engine.store.clone(), 1600.0);
+        assert_eq!(restarted.phase, Phase::Suspended);
+
+        let mut resumed = restarted;
+        let fx = resumed.tick(2800.5, 0.5, 0.0, false, test_date());
+        assert_eq!(resumed.phase, Phase::Working);
+        assert!((resumed.work_elapsed - 20.0 * 60.0).abs() < 1.0);
+        assert!(fx.iter().any(|e| matches!(e, SideEffect::ShowToast(_))));
+    }
+
+    #[test]
+    fn settings_update_applies_immediately() {
+        let mut engine = new_engine(1000.0);
+        engine.work_elapsed = 15.0 * 60.0;
+
+        let mut next = engine.store.settings.clone();
+        next.work_minutes = 10.0;
+        let fx = engine.update_settings(next, 1000.0);
+        assert_eq!(engine.phase, Phase::Prompted);
+        assert!(fx.contains(&SideEffect::ShowPrompt));
+
+        let mut next2 = engine.store.settings.clone();
+        next2.work_minutes = 25.0;
+        let fx2 = engine.update_settings(next2, 1010.0);
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(fx2.contains(&SideEffect::HidePrompt));
+    }
+
+    #[test]
+    fn stats_aggregation_handles_7_and_30_days() {
+        let mut engine = new_engine(1000.0);
+        let today = test_date();
+        for offset in 0..10 {
+            let d = today - Duration::days(offset);
+            engine.store.days.insert(
+                format_day_key(d),
+                crate::model::DailyRecord {
+                    rounds: 2,
+                    stand_seconds: 600.0,
+                    sit_seconds: 3000.0,
+                    stand_max_seconds: 360.0,
+                    stand_count: 2,
+                    last_stand_ts: Some(1000),
+                },
+            );
+        }
+        let snap = engine.snapshot(1000.0, today);
+        assert_eq!(snap.recent_7_days.len(), 7);
+        assert_eq!(snap.week_rounds, 14);
+        assert_eq!(snap.week_stand_minutes, 70);
+        assert_eq!(snap.total_rounds, 20);
+        assert_eq!(snap.total_stand_minutes, 100);
+        assert_eq!(snap.active_days_30, 10);
+        assert_eq!(snap.today.stand_ratio_percent, Some(17));
+    }
+
+    #[test]
+    fn theme_system_mode_and_set_theme() {
+        let mut engine = new_engine(1000.0);
+        assert_eq!(engine.store.settings.theme, ThemeMode::System);
+
+        let fx = engine.toggle_theme();
+        assert_eq!(engine.store.settings.theme, ThemeMode::Dark);
+        assert_eq!(
+            fx,
+            vec![SideEffect::SyncTheme(ThemeMode::Dark), SideEffect::Persist]
+        );
+
+        let fx2 = engine.toggle_theme();
+        assert_eq!(engine.store.settings.theme, ThemeMode::Light);
+        assert_eq!(
+            fx2,
+            vec![SideEffect::SyncTheme(ThemeMode::Light), SideEffect::Persist]
+        );
+
+        let fx3 = engine.toggle_theme();
+        assert_eq!(engine.store.settings.theme, ThemeMode::System);
+        assert_eq!(
+            fx3,
+            vec![SideEffect::SyncTheme(ThemeMode::System), SideEffect::Persist]
+        );
+
+        let mut next = engine.store.settings.clone();
+        next.theme = ThemeMode::Dark;
+        let fx4 = engine.update_settings(next, 1000.0);
+        assert_eq!(engine.store.settings.theme, ThemeMode::Dark);
+        assert!(fx4.contains(&SideEffect::SyncTheme(ThemeMode::Dark)));
+        assert!(fx4.contains(&SideEffect::Persist));
+    }
+
+    #[test]
+    fn test_prompt_preview_does_not_mutate_timer_or_stats() {
+        let mut engine = new_engine(1000.0);
+        engine.work_elapsed = 320.0;
+
+        let fx = engine.trigger_test_prompt();
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(engine.prompt_preview);
+        assert_eq!(engine.work_elapsed, 320.0);
+        assert!(fx.contains(&SideEffect::ShowPrompt));
+
+        let fx2 = engine.dismiss_prompt_card(1010.0);
+        assert!(!engine.prompt_preview);
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.sit_extra_minutes, 0.0);
+        assert_eq!(fx2, vec![SideEffect::HidePrompt]);
+    }
+
+    #[test]
+    fn language_update_and_english_copy() {
+        let mut engine = new_engine(1000.0);
+        assert_eq!(engine.store.settings.language, Language::Zh);
+
+        let mut next = engine.store.settings.clone();
+        next.language = Language::En;
+        let fx = engine.update_settings(next, 1000.0);
+        assert_eq!(engine.store.settings.language, Language::En);
+        assert!(fx.contains(&SideEffect::SyncLanguage(Language::En)));
+        assert!(fx.contains(&SideEffect::Persist));
+
+        let fx_stand = engine.start_standing(1000.0, test_date());
+        let toast = fx_stand
+            .iter()
+            .find_map(|e| match e {
+                SideEffect::ShowToast(t) => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(toast.title, "Standing timer started");
+    }
+
+    #[test]
+    fn first_launch_starts_idle_until_onboarding_completes() {
+        let engine_idle = AppEngine::new(PersistedStore::default(), 1000.0);
+        assert_eq!(engine_idle.phase, Phase::Idle);
+        assert!(!engine_idle.store.onboarding_completed);
+
+        let mut engine = engine_idle;
+        let fx = engine.complete_onboarding();
+        assert!(engine.store.onboarding_completed);
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(fx.contains(&SideEffect::SyncMiniBar));
+        assert!(fx.contains(&SideEffect::Persist));
+    }
+
+    #[test]
+    fn reopening_onboarding_does_not_reset_active_timer() {
+        let mut engine = new_engine(1000.0);
+        engine.work_elapsed = 450.0;
+        let fx = engine.complete_onboarding();
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.work_elapsed, 450.0);
+        assert!(!fx.contains(&SideEffect::SyncMiniBar));
+    }
+
+    #[test]
+    fn short_stand_formats_seconds() {
+        let mut engine = new_engine(1000.0);
+        engine.start_standing(1000.0, test_date());
+        let fx = engine.confirm_sit_down(1042.0, test_date());
+        let toast = fx
+            .iter()
+            .find_map(|e| match e {
+                SideEffect::ShowToast(t) => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        assert!(toast.body.contains("42 秒"));
+    }
+
+    #[test]
+    fn rounding_consistency_between_today_week_and_total() {
+        let mut engine = new_engine(1000.0);
+        let today = test_date();
+        engine.store.days.insert(
+            format_day_key(today),
+            crate::model::DailyRecord {
+                rounds: 1,
+                stand_seconds: 155.0,
+                sit_seconds: 840.0,
+                stand_max_seconds: 155.0,
+                stand_count: 1,
+                last_stand_ts: Some(1000),
+            },
+        );
+        let snap = engine.snapshot(1000.0, today);
+        assert_eq!(snap.today.stand_minutes, 3);
+        assert_eq!(snap.week_stand_minutes, 3);
+        assert_eq!(snap.total_stand_minutes, 3);
+    }
+
+    #[test]
+    fn long_away_auto_resets_sitting_round() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.stand_minutes = 10.0;
+        engine.store.settings.idle_pause_minutes = 2.0;
+        engine.work_elapsed = 42.0 * 60.0;
+        engine.sit_extra_minutes = 5.0;
+
+        // 3 minutes away: freezes progress, does not reset
+        engine.tick(1005.0, 5.0, 180.0, false, test_date());
+        assert!(engine.away);
+        assert_eq!(engine.work_elapsed, 42.0 * 60.0);
+        assert_eq!(engine.sit_extra_minutes, 5.0);
+
+        // 10+ minutes away: counts as a real break and starts a fresh round
+        engine.tick(1010.0, 5.0, 600.0, false, test_date());
+        assert!(engine.away);
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.work_elapsed, 0.0);
+        assert_eq!(engine.sit_extra_minutes, 0.0);
+    }
+
+    #[test]
+    fn long_sleep_auto_resets_sitting_and_stale_prompt() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.stand_minutes = 10.0;
+        engine.work_elapsed = 50.0 * 60.0;
+        engine.prompt_stand_up(1000.0);
+        assert_eq!(engine.phase, Phase::Prompted);
+
+        let fx = engine.tick(1900.0, 900.0, 0.0, false, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.work_elapsed, 0.0);
+        assert_eq!(engine.sit_extra_minutes, 0.0);
+        assert!(engine.prompt_auto_dismiss_at.is_none());
+        assert!(fx.contains(&SideEffect::HidePrompt));
+    }
+
+    #[test]
+    fn accidental_short_stand_restores_sitting_progress_and_stats() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 50.0;
+        engine.work_elapsed = 50.0 * 60.0;
+
+        engine.start_standing(1000.0, test_date());
+        engine.tick(1008.0, 8.0, 0.0, false, test_date());
+        assert_eq!(engine.store.days["2026-12-16"].rounds, 1);
+
+        let fx = engine.confirm_sit_down(1008.0, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.work_elapsed, 50.0 * 60.0);
+        // Should add a 5-min buffer since work_elapsed >= 50 min, avoiding instant re-nag
+        assert_eq!(engine.sit_extra_minutes, 5.0);
+        assert!(engine.remaining_work() > 290.0);
+
+        let rec = &engine.store.days["2026-12-16"];
+        assert_eq!(rec.rounds, 0);
+        assert_eq!(rec.stand_count, 0);
+        assert!((rec.stand_seconds - 0.0).abs() < 0.001);
+        assert!(!fx.contains(&SideEffect::PlaySound(SoundKind::Confirm)));
+    }
+
+    #[test]
+    fn deferred_target_reflected_in_status_lines() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 50.0;
+        engine.extend_sitting(5.0, false);
+
+        let snap = engine.snapshot(1000.0, test_date());
+        let compact = i18n::status_line_compact(&snap);
+        let bucket = i18n::status_line_minute_bucket(&snap);
+        assert!(compact.contains("55"));
+        assert!(bucket.contains("55"));
+    }
+
+    #[test]
+    fn test_prompt_preview_does_not_mask_live_prompt() {
+        let mut engine = new_engine(1000.0);
+        engine.work_elapsed = 50.0 * 60.0;
+        engine.prompt_stand_up(1000.0);
+        assert_eq!(engine.phase, Phase::Prompted);
+        assert!(!engine.prompt_preview);
+
+        let fx = engine.trigger_test_prompt();
+        assert!(!engine.prompt_preview);
+        assert!(fx.contains(&SideEffect::ShowPrompt));
+    }
+
+    #[test]
+    fn standing_away_freezes_and_long_away_auto_finishes() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.stand_minutes = 10.0;
+        engine.store.settings.idle_pause_minutes = 2.0;
+
+        engine.start_standing(1000.0, test_date());
+        engine.tick(1060.0, 20.0, 0.0, false, test_date());
+        assert!((engine.stood_secs(1060.0) - 60.0).abs() < 0.01);
+
+        // Short away (3m): freezes stood duration & stops accumulating stand_seconds
+        engine.tick(1065.0, 5.0, 180.0, false, test_date());
+        assert!(engine.away);
+        assert!((engine.stood_secs(1065.0) - 60.0).abs() < 0.01);
+
+        // Long away (>= 15m): silently closes the standing round & starts clean sitting round
+        let fx = engine.tick(1070.0, 5.0, 900.0, false, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.work_elapsed, 0.0);
+        assert!(fx.contains(&SideEffect::HidePrompt));
+        assert!(fx.contains(&SideEffect::Persist));
+        assert!(!fx.iter().any(|e| matches!(e, SideEffect::ShowToast(_))));
+
+        let rec = &engine.store.days["2026-12-16"];
+        assert_eq!(rec.rounds, 1);
+        assert_eq!(rec.stand_count, 1);
+        assert!((rec.stand_max_seconds - 60.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn standing_goal_shows_corner_card_and_re_nudges_if_forgotten() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.stand_minutes = 1.0;
+
+        engine.start_standing(1000.0, test_date());
+        let fx = engine.tick(1061.0, 1.0, 0.0, false, test_date());
+        assert!(engine.sit_prompted);
+        assert!(fx.contains(&SideEffect::ShowPrompt));
+        assert!(fx.contains(&SideEffect::PlaySound(SoundKind::Confirm)));
+
+        // Auto-hides at 90s and schedules 15m follow-up nudge
+        let fx_hide = engine.tick(1152.0, 1.0, 0.0, false, test_date());
+        assert!(fx_hide.contains(&SideEffect::HidePrompt));
+        assert!(engine.stand_nudge_at.is_some());
+
+        // Advance right past 15m follow-up without user clicking Sit down
+        let nudge_t = 1152.0 + 15.0 * 60.0;
+        let fx_nudge = engine.tick(nudge_t, 1.0, 0.0, false, test_date());
+        assert!(fx_nudge.contains(&SideEffect::ShowPrompt));
+        assert!(engine.stand_nudge_at.is_none());
+    }
+
+    #[test]
+    fn fullscreen_defers_prompts_and_triggers_after_exit() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 10.0;
+        engine.work_elapsed = 9.0 * 60.0 + 55.0;
+
+        // Reaching target during fullscreen keeps counting silently without showing prompt
+        let fx_fs = engine.tick(1010.0, 10.0, 0.0, true, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(engine.fullscreen_busy);
+        assert!(!fx_fs.contains(&SideEffect::ShowPrompt));
+
+        // Exiting fullscreen immediately pops the deferred reminder
+        let fx_exit = engine.tick(1011.0, 1.0, 0.0, false, test_date());
+        assert_eq!(engine.phase, Phase::Prompted);
+        assert!(!engine.fullscreen_busy);
+        assert!(fx_exit.contains(&SideEffect::ShowPrompt));
+    }
+
+    #[test]
+    fn fullscreen_interrupts_and_hides_visible_prompt() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 10.0;
+        engine.work_elapsed = 10.0 * 60.0;
+        engine.prompt_stand_up(1000.0);
+        assert_eq!(engine.phase, Phase::Prompted);
+
+        let fx = engine.tick(1005.0, 5.0, 0.0, true, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(fx.contains(&SideEffect::HidePrompt));
+
+        let fx_after = engine.tick(1006.0, 1.0, 0.0, false, test_date());
+        assert_eq!(engine.phase, Phase::Prompted);
+        assert!(fx_after.contains(&SideEffect::ShowPrompt));
+    }
+}
