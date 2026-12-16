@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
 import { SpriteCanvas } from "../components/SpriteCanvas";
 import { useAppState } from "../hooks/useAppState";
 import { usePetSprite } from "../hooks/usePetSprite";
-import { getMessages } from "../i18n";
+import { fallbackLanguage, getMessages } from "../i18n";
 
 export function StandPromptView() {
   const snap = useAppState();
@@ -13,27 +13,51 @@ export function StandPromptView() {
   const [showSeq, setShowSeq] = useState(0);
   const [nudging, setNudging] = useState(false);
   const [petPatted, setPetPatted] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const patTimerRef = useRef<number | null>(null);
+  const patBoxRef = useRef<HTMLDivElement | null>(null);
+  const hoveredRef = useRef(false);
 
   const isPreview = snap?.promptPreview ?? false;
   const isSitMode =
     !isPreview && snap?.phase === "standing" && (snap?.sitPrompted ?? false);
+  const isWin = snap?.platform === "windows";
+
+  const setHoverState = useCallback((next: boolean, notifyBackend: boolean) => {
+    if (hoveredRef.current === next) return;
+    hoveredRef.current = next;
+    setHovered(next);
+    if (notifyBackend) {
+      invoke("set_prompt_hovered", { hovered: next }).catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     const unlistenPromise = listen("prompt-show", () => {
       setNudging(false);
       setPetPatted(false);
+      patBoxRef.current?.classList.remove("pet-pat-bounce");
+      hoveredRef.current = false;
+      setHovered(false);
       setShowSeq((n) => n + 1);
       (document.activeElement as HTMLElement | null)?.blur();
     });
     return () => {
       unlistenPromise.then((u) => u());
       if (patTimerRef.current) window.clearTimeout(patTimerRef.current);
+      if (hoveredRef.current) {
+        hoveredRef.current = false;
+        invoke("set_prompt_hovered", { hovered: false }).catch(() => {});
+      }
     };
   }, []);
 
+  // Periodic gentle pet nudge every 15s (paused in preview or while pointer hovers)
   useEffect(() => {
-    if (isPreview) return;
+    if (isPreview || hovered) {
+      setNudging(false);
+      return;
+    }
     let resetTimer: number | null = null;
     const interval = window.setInterval(() => {
       setNudging(true);
@@ -47,7 +71,7 @@ export function StandPromptView() {
       window.clearInterval(interval);
       if (resetTimer) window.clearTimeout(resetTimer);
     };
-  }, [isPreview, showSeq]);
+  }, [isPreview, hovered, showSeq]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -70,7 +94,7 @@ export function StandPromptView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isPreview, isSitMode]);
 
-  const lang = snap?.settings.language ?? "zh";
+  const lang = snap?.settings.language ?? fallbackLanguage();
   const m = getMessages(lang).prompt;
   const sitClock = snap?.workClock ?? "50:00";
   const standClock = snap?.standClock ?? "10:00";
@@ -82,14 +106,42 @@ export function StandPromptView() {
   const triggerPat = () => {
     if (patTimerRef.current) window.clearTimeout(patTimerRef.current);
     setPetPatted(true);
+    const box = patBoxRef.current;
+    if (box) {
+      box.classList.remove("pet-pat-bounce");
+      void box.offsetWidth;
+      box.classList.add("pet-pat-bounce");
+    }
     patTimerRef.current = window.setTimeout(() => {
       setPetPatted(false);
     }, 900);
   };
 
+  const handleMouseEnter = () => {
+    setHoverState(true, !isPreview);
+  };
+
+  const handleMouseMove = () => {
+    // Handle case where banner appears directly underneath a stationary cursor
+    if (!hoveredRef.current) {
+      setHoverState(true, !isPreview);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    setHoverState(false, !isPreview);
+  };
+
   const showPet = snap?.settings.showMiniBar !== false;
+  const dismissRatio =
+    !isPreview && typeof snap?.promptAutoDismissRatio === "number"
+      ? Math.max(0, Math.min(1, snap.promptAutoDismissRatio))
+      : null;
+  const isCountdownPaused = hovered || (snap?.promptHovered ?? false);
   const subtitle = isPreview
-    ? m.subtitlePreview
+    ? isWin
+      ? m.subtitlePreviewWin
+      : m.subtitlePreview
     : isSitMode
       ? m.sitSubtitle
       : m.subtitleLive;
@@ -103,11 +155,15 @@ export function StandPromptView() {
     <div
       key={showSeq}
       className="banner-enter"
+      onMouseEnter={handleMouseEnter}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
       style={{
+        position: "relative",
         width: "100vw",
         height: "100vh",
         padding: "12px 14px",
-        borderRadius: 18,
+        borderRadius: "var(--overlay-radius-prompt)",
         background: "var(--glass-surface-bg)",
         border: "1px solid var(--glass-surface-border)",
         boxShadow: "var(--glass-surface-highlight)",
@@ -132,12 +188,26 @@ export function StandPromptView() {
             cursor: "pointer",
           }}
         >
-          <SpriteCanvas
-            sheet={sheet}
-            row={petPatted ? 1 : isSitMode ? 2 : 5}
-            fps={9}
-            size={64}
-          />
+          <div
+            ref={patBoxRef}
+            onAnimationEnd={(e) => {
+              e.currentTarget.classList.remove("pet-pat-bounce");
+            }}
+            style={{
+              width: 64,
+              height: 64,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <SpriteCanvas
+              sheet={sheet}
+              row={petPatted ? 1 : isSitMode ? 2 : 5}
+              fps={9}
+              size={64}
+            />
+          </div>
         </div>
       )}
 
@@ -301,6 +371,34 @@ export function StandPromptView() {
           )}
         </div>
       </div>
+
+      {dismissRatio !== null && (
+        <span
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            left: 18,
+            right: 18,
+            bottom: 0,
+            height: 1.5,
+            borderRadius: "var(--rounded-pill)",
+            background: "var(--prompt-progress-track)",
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <span
+            key={`${showSeq}-${isSitMode ? "sit" : "stand"}`}
+            className={`prompt-progress-bar${isCountdownPaused ? " is-paused" : ""}`}
+            style={{
+              transform: `scaleX(${dismissRatio})`,
+              background: isSitMode
+                ? "var(--prompt-progress-fill-sit)"
+                : "var(--prompt-progress-fill)",
+            }}
+          />
+        </span>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const GRID_COLS = 8;
 const GRID_ROWS = 7;
@@ -12,6 +12,10 @@ export interface SpriteCanvasProps {
   paused?: boolean;
 }
 
+function readClampedDpr(): number {
+  return Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
+}
+
 export function SpriteCanvas({
   sheet,
   row,
@@ -21,6 +25,42 @@ export function SpriteCanvas({
   paused = false,
 }: SpriteCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [dpr, setDpr] = useState<number>(readClampedDpr);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+
+  // Dynamically re-subscribe to resolution media queries when moving across 1x/2x monitors
+  useEffect(() => {
+    let mq: MediaQueryList | null = null;
+    const onDprChange = () => {
+      setDpr(readClampedDpr());
+      subscribe();
+    };
+    const subscribe = () => {
+      if (mq) mq.removeEventListener("change", onDprChange);
+      const currentRaw = window.devicePixelRatio || 1;
+      mq = window.matchMedia(`(resolution: ${currentRaw}dppx)`);
+      mq.addEventListener("change", onDprChange, { once: true });
+    };
+    subscribe();
+    return () => {
+      if (mq) mq.removeEventListener("change", onDprChange);
+    };
+  }, []);
+
+  // Track live OS prefers-reduced-motion changes
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      setReducedMotion(e.matches);
+    };
+    setReducedMotion(mq.matches);
+    mq.addEventListener("change", onMotionChange);
+    return () => {
+      mq.removeEventListener("change", onMotionChange);
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -28,7 +68,6 @@ export function SpriteCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const backing = Math.max(1, Math.round(size * dpr));
     if (canvas.width !== backing || canvas.height !== backing) {
       canvas.width = backing;
@@ -63,7 +102,6 @@ export function SpriteCanvas({
       ctx.restore();
     };
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (paused || reducedMotion || fps <= 0) {
       drawFrame(0);
       return;
@@ -117,7 +155,7 @@ export function SpriteCanvas({
       document.removeEventListener("visibilitychange", onVisibility);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [sheet, row, fps, size, flipX, paused]);
+  }, [sheet, row, fps, size, flipX, paused, dpr, reducedMotion]);
 
   return (
     <canvas

@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::window::Color;
+#[cfg(target_os = "macos")]
+use tauri::{LogicalPosition, LogicalSize};
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition,
-    PhysicalSize, Position, Size, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, Position, Size, Theme,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 pub const PET_W: f64 = 148.0;
@@ -104,7 +105,10 @@ fn find_monitor_for_rect(app: &AppHandle, x: i32, y: i32, w: i32, h: i32, win_sc
     if let Ok(monitors) = app.available_monitors() {
         let mut best: Option<(f64, Monitor)> = None;
         for m in monitors {
-            let wa = m.work_area();
+            // Use full monitor bounds (not only work_area) so dragging over a secondary
+            // monitor's taskbar or menu bar still resolves to that monitor cleanly.
+            let pos = m.position();
+            let size = m.size();
             let ms = m.scale_factor().max(1.0);
             #[cfg(target_os = "macos")]
             let area = rect_overlap_area(
@@ -112,10 +116,10 @@ fn find_monitor_for_rect(app: &AppHandle, x: i32, y: i32, w: i32, h: i32, win_sc
                 y as f64 / win_scale,
                 w as f64 / win_scale,
                 h as f64 / win_scale,
-                wa.position.x as f64 / ms,
-                wa.position.y as f64 / ms,
-                wa.size.width as f64 / ms,
-                wa.size.height as f64 / ms,
+                pos.x as f64 / ms,
+                pos.y as f64 / ms,
+                size.width as f64 / ms,
+                size.height as f64 / ms,
             );
             #[cfg(not(target_os = "macos"))]
             let area = {
@@ -125,10 +129,10 @@ fn find_monitor_for_rect(app: &AppHandle, x: i32, y: i32, w: i32, h: i32, win_sc
                     y as f64,
                     w as f64,
                     h as f64,
-                    wa.position.x as f64,
-                    wa.position.y as f64,
-                    wa.size.width as f64,
-                    wa.size.height as f64,
+                    pos.x as f64,
+                    pos.y as f64,
+                    size.width as f64,
+                    size.height as f64,
                 )
             };
             if area > 0.0 && best.as_ref().is_none_or(|(best_a, _)| area > *best_a) {
@@ -188,6 +192,7 @@ pub fn evaluate_edge_dock(
     }
 }
 
+#[allow(dead_code)]
 pub fn compute_top_right_bounds(
     wa_x: i32,
     wa_y: i32,
@@ -207,9 +212,40 @@ pub fn compute_top_right_bounds(
     (x, y, phys_w as u32, phys_h as u32)
 }
 
+#[allow(dead_code)]
+pub fn compute_bottom_right_bounds(
+    wa_x: i32,
+    wa_y: i32,
+    wa_w: i32,
+    wa_h: i32,
+    scale: f64,
+    logical_w: f64,
+    logical_h: f64,
+    right_margin: f64,
+    bottom_margin: f64,
+) -> (i32, i32, u32, u32) {
+    let phys_w = (logical_w * scale).round() as i32;
+    let phys_h = (logical_h * scale).round() as i32;
+    let mx = (right_margin * scale).round() as i32;
+    let my = (bottom_margin * scale).round() as i32;
+    let x = (wa_x + wa_w - phys_w - mx).max(wa_x);
+    let y = (wa_y + wa_h - phys_h - my).max(wa_y);
+    (x, y, phys_w as u32, phys_h as u32)
+}
+
+#[allow(dead_code)]
 pub fn toast_top_margin(prompt_visible: bool) -> f64 {
     if prompt_visible {
-        122.0
+        12.0 + PROMPT_H + 10.0
+    } else {
+        12.0
+    }
+}
+
+#[allow(dead_code)]
+pub fn toast_bottom_margin(prompt_visible: bool) -> f64 {
+    if prompt_visible {
+        12.0 + PROMPT_H + 10.0
     } else {
         12.0
     }
@@ -334,13 +370,24 @@ fn apply_window_bounds(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = scale;
+        let prev_scale = win.scale_factor().unwrap_or(scale);
         if shrinking {
             let _ = win.set_size(Size::Physical(size));
             let _ = win.set_position(Position::Physical(pos));
         } else {
             let _ = win.set_position(Position::Physical(pos));
             let _ = win.set_size(Size::Physical(size));
+        }
+        // On Windows mixed-DPI multi-monitor setups, crossing to a monitor with a different
+        // scale factor triggers WM_DPICHANGED which may rescale the window after set_position.
+        // Re-apply the exact target physical bounds if DPI changed or outer_size drifted.
+        let new_scale = win.scale_factor().unwrap_or(prev_scale);
+        let cur_size = win.outer_size().ok();
+        if (new_scale - prev_scale).abs() > 0.01
+            || cur_size.is_some_and(|s| s.width != size.width || s.height != size.height)
+        {
+            let _ = win.set_size(Size::Physical(size));
+            let _ = win.set_position(Position::Physical(pos));
         }
     }
 }
@@ -423,16 +470,29 @@ pub fn emit_pet_dock_state(app: &AppHandle, tracker: &WindowTracker) {
     let _ = app.emit_to("minibar", "pet-dock-state", payload);
 }
 
-fn position_active_top_right(
+fn position_active_notification(
     app: &AppHandle,
     win: &WebviewWindow,
     logical_w: f64,
     logical_h: f64,
     right_margin: f64,
-    top_margin: f64,
+    vertical_margin: f64,
 ) {
     if let Some(m) = find_active_monitor(app) {
         let wa = work_area_from_monitor(&m);
+        #[cfg(target_os = "windows")]
+        let (x, y, pw, ph) = compute_bottom_right_bounds(
+            wa.x,
+            wa.y,
+            wa.w,
+            wa.h,
+            wa.scale,
+            logical_w,
+            logical_h,
+            right_margin,
+            vertical_margin,
+        );
+        #[cfg(not(target_os = "windows"))]
         let (x, y, pw, ph) = compute_top_right_bounds(
             wa.x,
             wa.y,
@@ -441,7 +501,7 @@ fn position_active_top_right(
             logical_w,
             logical_h,
             right_margin,
-            top_margin,
+            vertical_margin,
         );
         apply_window_bounds(
             win,
@@ -449,6 +509,92 @@ fn position_active_top_right(
             PhysicalSize::new(pw, ph),
             wa.scale,
         );
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn configure_win_overlay_exstyle_raw(win: &WebviewWindow, click_through: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
+    let Ok(hwnd) = win.hwnd() else {
+        return;
+    };
+    unsafe {
+        let hwnd_raw = hwnd.0 as _;
+        let cur = GetWindowLongW(hwnd_raw, GWL_EXSTYLE) as u32;
+        let mut next = (cur & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        if click_through {
+            next |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        }
+        if next != cur {
+            SetWindowLongW(hwnd_raw, GWL_EXSTYLE, next as i32);
+            SetWindowPos(
+                hwnd_raw,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn configure_win_overlay_exstyle(win: &WebviewWindow, click_through: bool) {
+    let win_clone = win.clone();
+    let _ = win.run_on_main_thread(move || {
+        configure_win_overlay_exstyle_raw(&win_clone, click_through);
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn apply_win_dwm_dark_mode(win: &WebviewWindow, is_dark: bool) {
+    use std::ffi::c_void;
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    };
+    if let Ok(hwnd) = win.hwnd() {
+        let dark_val: i32 = if is_dark { 1 } else { 0 };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&dark_val as *const i32).cast::<c_void>(),
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_win_dwm_rounded_overlay(win: &WebviewWindow) {
+    use std::ffi::c_void;
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+    if let Ok(hwnd) = win.hwnd() {
+        let pref: i32 = DWMWCP_ROUND;
+        let border_none: u32 = DWMWA_COLOR_NONE;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&pref as *const i32).cast::<c_void>(),
+                std::mem::size_of::<i32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_BORDER_COLOR as u32,
+                (&border_none as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
     }
 }
 
@@ -507,23 +653,19 @@ fn promote_overlay_window(win: &WebviewWindow, level: isize, order_front: bool) 
     #[cfg(target_os = "windows")]
     {
         let _ = level;
-        let _ = order_front;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        };
-        if let Ok(hwnd) = win.hwnd() {
-            let _ = unsafe {
-                SetWindowPos(
-                    hwnd.0 as _,
-                    HWND_TOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                )
+        let win_clone = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
             };
-        }
+            if let Ok(hwnd) = win_clone.hwnd() {
+                let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                if order_front {
+                    flags |= SWP_SHOWWINDOW;
+                }
+                let _ = unsafe { SetWindowPos(hwnd.0 as _, HWND_TOPMOST, 0, 0, 0, 0, flags) };
+            }
+        });
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
@@ -580,7 +722,12 @@ fn apply_native_glass(win: &WebviewWindow, radius: f64) {
             }
         });
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = radius;
+        apply_win_dwm_rounded_overlay(win);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (win, radius);
     }
@@ -591,10 +738,60 @@ fn show_overlay_non_activating(win: &WebviewWindow, level: isize) {
     {
         promote_overlay_window(win, level, true);
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = level;
+        let win_clone = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+            };
+            // Re-assert WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE (and click-through for toast)
+            // on the HWND-owning UI thread strictly after any queued tao WindowFlags diffs.
+            configure_win_overlay_exstyle_raw(&win_clone, win_clone.label() == "toast");
+            if let Ok(hwnd) = win_clone.hwnd() {
+                unsafe {
+                    let hwnd_raw = hwnd.0 as _;
+                    ShowWindow(hwnd_raw, SW_SHOWNOACTIVATE);
+                    SetWindowPos(
+                        hwnd_raw,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                }
+            }
+        });
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = win.show();
         promote_overlay_window(win, level, true);
+    }
+}
+
+fn hide_overlay_window(win: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    {
+        // Symmetric to show_overlay_non_activating: tao caches WindowFlags::VISIBLE as false
+        // when shown via raw ShowWindow(SW_SHOWNOACTIVATE), so win.hide() would be a no-op.
+        let win_clone = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+            if let Ok(hwnd) = win_clone.hwnd() {
+                unsafe {
+                    ShowWindow(hwnd.0 as _, SW_HIDE);
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win.hide();
     }
 }
 
@@ -606,7 +803,7 @@ pub fn init_overlay_windows(
     let minibar = if let Some(w) = app.get_webview_window("minibar") {
         Some(w)
     } else {
-        WebviewWindowBuilder::new(
+        let builder = WebviewWindowBuilder::new(
             app,
             "minibar",
             WebviewUrl::App("index.html?view=minibar".into()),
@@ -624,13 +821,16 @@ pub fn init_overlay_windows(
         .closable(false)
         .focused(false)
         .accept_first_mouse(true)
-        .visible_on_all_workspaces(true)
-        .build()
-        .ok()
+        .visible_on_all_workspaces(true);
+        #[cfg(target_os = "windows")]
+        let builder = builder.background_color(Color(0, 0, 0, 0));
+        builder.build().ok()
     };
     if let Some(w) = minibar {
         let _ = w.set_visible_on_all_workspaces(true);
         let _ = w.set_always_on_top(true);
+        #[cfg(target_os = "windows")]
+        configure_win_overlay_exstyle(&w, false);
         w.on_window_event(move |event| {
             if let WindowEvent::Moved(pos) = event {
                 on_minibar_move(*pos);
@@ -642,7 +842,7 @@ pub fn init_overlay_windows(
     let prompt = if let Some(w) = app.get_webview_window("prompt") {
         Some(w)
     } else {
-        WebviewWindowBuilder::new(
+        let builder = WebviewWindowBuilder::new(
             app,
             "prompt",
             WebviewUrl::App("index.html?view=prompt".into()),
@@ -660,13 +860,16 @@ pub fn init_overlay_windows(
         .closable(false)
         .focused(false)
         .accept_first_mouse(true)
-        .visible_on_all_workspaces(true)
-        .build()
-        .ok()
+        .visible_on_all_workspaces(true);
+        #[cfg(target_os = "windows")]
+        let builder = builder.background_color(Color(0, 0, 0, 0));
+        builder.build().ok()
     };
     if let Some(w) = prompt {
         let _ = w.set_visible_on_all_workspaces(true);
         let _ = w.set_always_on_top(true);
+        #[cfg(target_os = "windows")]
+        configure_win_overlay_exstyle(&w, false);
         promote_overlay_window(&w, OVERLAY_LEVEL_PROMPT, false);
         apply_overlay_theme(&w, initial_theme);
         apply_native_glass(&w, 18.0);
@@ -675,7 +878,7 @@ pub fn init_overlay_windows(
     let toast = if let Some(w) = app.get_webview_window("toast") {
         Some(w)
     } else {
-        WebviewWindowBuilder::new(
+        let builder = WebviewWindowBuilder::new(
             app,
             "toast",
             WebviewUrl::App("index.html?view=toast".into()),
@@ -693,17 +896,20 @@ pub fn init_overlay_windows(
         .closable(false)
         .focused(false)
         .focusable(false)
-        .visible_on_all_workspaces(true)
-        .build()
-        .ok()
+        .visible_on_all_workspaces(true);
+        #[cfg(target_os = "windows")]
+        let builder = builder.background_color(Color(0, 0, 0, 0));
+        builder.build().ok()
     };
     if let Some(w) = toast {
         let _ = w.set_visible_on_all_workspaces(true);
         let _ = w.set_always_on_top(true);
+        let _ = w.set_ignore_cursor_events(true);
+        #[cfg(target_os = "windows")]
+        configure_win_overlay_exstyle(&w, true);
         promote_overlay_window(&w, OVERLAY_LEVEL_TOAST, false);
         apply_overlay_theme(&w, initial_theme);
         apply_native_glass(&w, 16.0);
-        let _ = w.set_ignore_cursor_events(true);
     }
 }
 
@@ -801,7 +1007,7 @@ pub fn sync_minibar_visibility(
         emit_pet_dock_state(app, tracker);
         if tracker.prompt_visible.load(Ordering::SeqCst) {
             tracker.pet_suppressed_by_prompt.store(true, Ordering::SeqCst);
-            let _ = w.hide();
+            hide_overlay_window(&w);
         } else {
             tracker.pet_suppressed_by_prompt.store(false, Ordering::SeqCst);
             show_overlay_non_activating(&w, OVERLAY_LEVEL_PET);
@@ -819,7 +1025,7 @@ pub fn sync_minibar_visibility(
             dock.drag_started_at = None;
             dock.last_move_at = None;
         }
-        let _ = w.hide();
+        hide_overlay_window(&w);
     }
 }
 
@@ -1243,12 +1449,12 @@ pub fn show_prompt(app: &AppHandle, tracker: &WindowTracker) {
                 set_minibar_bounds_programmatic(&mw, tracker, p_pos, p_size, wa.scale);
             }
             tracker.pet_suppressed_by_prompt.store(true, Ordering::SeqCst);
-            let _ = mw.hide();
+            hide_overlay_window(&mw);
         }
     }
 
     let _ = w.set_visible_on_all_workspaces(true);
-    position_active_top_right(app, &w, PROMPT_W, PROMPT_H, 16.0, 12.0);
+    position_active_notification(app, &w, PROMPT_W, PROMPT_H, 16.0, 12.0);
     let _ = app.emit_to("prompt", "prompt-show", ());
     show_overlay_non_activating(&w, OVERLAY_LEVEL_PROMPT);
 }
@@ -1256,7 +1462,7 @@ pub fn show_prompt(app: &AppHandle, tracker: &WindowTracker) {
 pub fn hide_prompt(app: &AppHandle, restore_pet: bool, tracker: &WindowTracker) {
     tracker.prompt_visible.store(false, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("prompt") {
-        let _ = w.hide();
+        hide_overlay_window(&w);
     }
 
     let was_suppressed = tracker
@@ -1286,8 +1492,12 @@ pub fn show_toast(app: &AppHandle, payload: ToastPayload, tracker: &WindowTracke
     }
     let _ = w.set_visible_on_all_workspaces(true);
     let _ = w.set_ignore_cursor_events(true);
-    let top_margin = toast_top_margin(tracker.prompt_visible.load(Ordering::SeqCst));
-    position_active_top_right(app, &w, TOAST_W, TOAST_H, 16.0, top_margin);
+    let prompt_visible = tracker.prompt_visible.load(Ordering::SeqCst);
+    #[cfg(target_os = "windows")]
+    let vertical_margin = toast_bottom_margin(prompt_visible);
+    #[cfg(not(target_os = "windows"))]
+    let vertical_margin = toast_top_margin(prompt_visible);
+    position_active_notification(app, &w, TOAST_W, TOAST_H, 16.0, vertical_margin);
     let _ = app.emit_to("toast", "toast-show", &payload);
     show_overlay_non_activating(&w, OVERLAY_LEVEL_TOAST);
 
@@ -1298,7 +1508,7 @@ pub fn show_toast(app: &AppHandle, payload: ToastPayload, tracker: &WindowTracke
         let tracker = app_handle.state::<WindowTracker>();
         if tracker.toast_seq.load(Ordering::SeqCst) == seq {
             if let Some(toast_win) = app_handle.get_webview_window("toast") {
-                let _ = toast_win.hide();
+                hide_overlay_window(&toast_win);
             }
         }
     });
@@ -1320,6 +1530,8 @@ pub fn apply_window_theme(win: &WebviewWindow, mode: ThemeMode) {
     let _ = win.set_theme(requested);
     let effective = requested.unwrap_or_else(|| win.theme().unwrap_or(Theme::Dark));
     let _ = win.set_background_color(Some(bg_for_theme(effective)));
+    #[cfg(target_os = "windows")]
+    apply_win_dwm_dark_mode(win, matches!(effective, Theme::Dark));
 }
 
 pub fn sync_theme(app: &AppHandle, mode: ThemeMode) {
@@ -1400,6 +1612,8 @@ pub fn open_main_window(
             }
             WindowEvent::ThemeChanged(native_theme) => {
                 let _ = win_clone.set_background_color(Some(bg_for_theme(*native_theme)));
+                #[cfg(target_os = "windows")]
+                apply_win_dwm_dark_mode(&win_clone, matches!(*native_theme, Theme::Dark));
             }
             _ => {}
         });
@@ -1470,5 +1684,112 @@ mod tests {
 
         assert_eq!(toast_top_margin(false), 12.0);
         assert_eq!(toast_top_margin(true), 122.0);
+
+        let (tx, ty, tw, th) = compute_top_right_bounds(
+            0,
+            25,
+            1728,
+            2.0,
+            TOAST_W,
+            TOAST_H,
+            16.0,
+            toast_top_margin(true),
+        );
+        assert_eq!(tx, x);
+        assert_eq!(tw, 712);
+        assert_eq!(th, 136);
+        // Toast sits 10 logical px (20 phys px) below prompt bottom
+        assert_eq!(ty, y + h as i32 + 20);
+    }
+
+    #[test]
+    fn windows_bottom_right_banner_and_upward_toast_stacking_geometry() {
+        // 1080p Windows display at 100% DPI with 48px taskbar (work area height = 1032)
+        let (px, py, pw, ph) = compute_bottom_right_bounds(
+            0, 0, 1920, 1032, 1.0, PROMPT_W, PROMPT_H, 16.0, 12.0,
+        );
+        assert_eq!((pw, ph), (356, 100));
+        assert_eq!(px, 1920 - 356 - 16);
+        assert_eq!(py, 1032 - 100 - 12);
+
+        // Toast alone sits 12px above taskbar
+        assert_eq!(toast_bottom_margin(false), 12.0);
+        let (_, ty_alone, _, th_alone) = compute_bottom_right_bounds(
+            0,
+            0,
+            1920,
+            1032,
+            1.0,
+            TOAST_W,
+            TOAST_H,
+            16.0,
+            toast_bottom_margin(false),
+        );
+        assert_eq!(ty_alone + th_alone as i32, 1032 - 12);
+
+        // Toast with prompt visible stacks cleanly 10px ABOVE prompt
+        assert_eq!(toast_bottom_margin(true), 122.0);
+        let (tx, ty, tw, th) = compute_bottom_right_bounds(
+            0,
+            0,
+            1920,
+            1032,
+            1.0,
+            TOAST_W,
+            TOAST_H,
+            16.0,
+            toast_bottom_margin(true),
+        );
+        assert_eq!(tx, px);
+        assert_eq!((tw, th), (356, 68));
+        assert_eq!(ty + th as i32 + 10, py);
+
+        // Mixed-DPI Windows secondary monitor at 150% DPI (offset x=1920, 3840x2100 work area)
+        let (px2, py2, pw2, ph2) = compute_bottom_right_bounds(
+            1920, 0, 3840, 2100, 1.5, PROMPT_W, PROMPT_H, 16.0, 12.0,
+        );
+        let (tx2, ty2, tw2, th2) = compute_bottom_right_bounds(
+            1920,
+            0,
+            3840,
+            2100,
+            1.5,
+            TOAST_W,
+            TOAST_H,
+            16.0,
+            toast_bottom_margin(true),
+        );
+        assert_eq!((pw2, ph2), (534, 150));
+        assert_eq!((tw2, th2), (534, 102));
+        assert_eq!(px2, tx2);
+        // 10 logical px * 1.5 = 15 physical px gap between toast bottom and prompt top
+        assert_eq!(ty2 + th2 as i32 + 15, py2);
+    }
+
+    #[test]
+    fn windows_fractional_dpi_edge_dock_geometry() {
+        // Windows 125% DPI secondary monitor at x=1920
+        let scale = 1.25;
+        let wa_x = 1920;
+        let wa_y = 0;
+        let wa_w = 2560;
+        let wa_h = 1380;
+        let win_w = (PET_W * scale).round() as i32; // 185
+        let win_h = (PET_H * scale).round() as i32; // 170
+
+        // Snap left within 22 * 1.25 = 28px
+        let (e1, x1, _) = evaluate_edge_dock(
+            wa_x + 24, 400, win_w, win_h, wa_x, wa_y, wa_w, wa_h, scale, true, PetDockEdge::None,
+        );
+        assert_eq!(e1, PetDockEdge::Left);
+        assert_eq!(x1, wa_x);
+
+        // Snap right within 28px
+        let right_x = wa_x + wa_w - win_w;
+        let (e2, x2, _) = evaluate_edge_dock(
+            right_x - 20, 400, win_w, win_h, wa_x, wa_y, wa_w, wa_h, scale, true, PetDockEdge::None,
+        );
+        assert_eq!(e2, PetDockEdge::Right);
+        assert_eq!(x2, right_x);
     }
 }

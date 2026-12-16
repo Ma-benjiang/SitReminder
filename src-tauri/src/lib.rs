@@ -215,13 +215,13 @@ fn handle_menu_id(app: &AppHandle, id: &str) {
             run_engine_op(app, |e, _| e.stand_more(5.0));
         }
         "suspend_30" => {
-            run_engine_op(app, |e, now| e.suspend(30.0, now));
+            run_engine_op(app, |e, now| e.suspend(30.0, now, today));
         }
         "suspend_60" => {
-            run_engine_op(app, |e, now| e.suspend(60.0, now));
+            run_engine_op(app, |e, now| e.suspend(60.0, now, today));
         }
         "suspend_120" => {
-            run_engine_op(app, |e, now| e.suspend(120.0, now));
+            run_engine_op(app, |e, now| e.suspend(120.0, now, today));
         }
         "suspend_tomorrow" => {
             let local_now = Local::now();
@@ -363,7 +363,8 @@ fn reset_sitting(app: AppHandle) -> UiSnapshot {
 
 #[tauri::command]
 fn suspend_minutes(app: AppHandle, minutes: f64) -> UiSnapshot {
-    run_engine_op(&app, |e, now| e.suspend(minutes, now))
+    let today = storage::today_date_local();
+    run_engine_op(&app, |e, now| e.suspend(minutes, now, today))
 }
 
 #[tauri::command]
@@ -455,6 +456,19 @@ fn trigger_test_prompt(app: AppHandle) -> UiSnapshot {
 #[tauri::command]
 fn dismiss_prompt_card(app: AppHandle) -> UiSnapshot {
     run_engine_op(&app, |e, now| e.dismiss_prompt_card(now))
+}
+
+#[tauri::command]
+fn set_prompt_hovered(app: AppHandle, hovered: bool) {
+    let rt = app.state::<SharedRuntime>();
+    let now = now_unix_secs();
+    let today = storage::today_date_local();
+    let snap = {
+        let mut guard = rt.engine.lock().unwrap();
+        guard.set_prompt_hovered(hovered, now);
+        guard.snapshot(now, today)
+    };
+    let _ = app.emit_to("prompt", "state-updated", &snap);
 }
 
 #[tauri::command]
@@ -599,6 +613,7 @@ pub fn run() {
             hide_main_window,
             trigger_test_prompt,
             dismiss_prompt_card,
+            set_prompt_hovered,
             popup_minibar_menu,
             get_pet_dock_state,
             pet_drag_start,
@@ -714,6 +729,8 @@ pub fn run() {
                 let mut last_cursor_pos: Option<(f64, f64)> = None;
                 let mut last_cursor_move_ts =
                     now_unix_secs() - idle::seconds_since_last_input();
+                let mut locked_since: Option<(f64, f64)> = None;
+                let mut last_unlocked_idle: f64 = 0.0;
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     let rt = tick_handle.state::<SharedRuntime>();
@@ -728,19 +745,33 @@ pub fn run() {
                         *last = now;
                         delta
                     };
-                    let hardware_idle = idle::seconds_since_last_input();
-                    if let Ok(cpos) = tick_handle.cursor_position() {
-                        let moved = last_cursor_pos.is_some_and(|(px, py)| {
-                            (cpos.x - px).abs() > 2.0 || (cpos.y - py).abs() > 2.0
-                        });
-                        if moved {
-                            last_cursor_move_ts = now;
-                        }
-                        last_cursor_pos = Some((cpos.x, cpos.y));
-                    } else {
+                    let workstation_locked = idle::is_workstation_locked();
+                    let idle_secs = if workstation_locked {
+                        let (lock_start, pre_lock_idle) =
+                            *locked_since.get_or_insert((now, last_unlocked_idle));
                         last_cursor_pos = None;
-                    }
-                    let idle_secs = hardware_idle.min((now - last_cursor_move_ts).max(0.0));
+                        pre_lock_idle + (now - lock_start).max(0.0)
+                    } else {
+                        if locked_since.take().is_some() {
+                            last_cursor_move_ts = now;
+                            last_cursor_pos = None;
+                        }
+                        let hardware_idle = idle::seconds_since_last_input();
+                        if let Ok(cpos) = tick_handle.cursor_position() {
+                            let moved = last_cursor_pos.is_some_and(|(px, py)| {
+                                (cpos.x - px).abs() > 2.0 || (cpos.y - py).abs() > 2.0
+                            });
+                            if moved {
+                                last_cursor_move_ts = now;
+                            }
+                            last_cursor_pos = Some((cpos.x, cpos.y));
+                        } else {
+                            last_cursor_pos = None;
+                        }
+                        let computed = hardware_idle.min((now - last_cursor_move_ts).max(0.0));
+                        last_unlocked_idle = computed;
+                        computed
+                    };
 
                     if tick_count % 4 == 0 {
                         let check_fs = {
@@ -759,7 +790,14 @@ pub fn run() {
 
                     let (effects, snap) = {
                         let mut guard = rt.engine.lock().unwrap();
-                        let fx = guard.tick(now, dt, idle_secs, cached_fullscreen, today);
+                        let fx = guard.tick_with_lock(
+                            now,
+                            dt,
+                            idle_secs,
+                            cached_fullscreen,
+                            workstation_locked,
+                            today,
+                        );
                         let snap = guard.snapshot(now, today);
                         (fx, snap)
                     };
@@ -768,12 +806,17 @@ pub fn run() {
                     execute_effects(&tick_handle, effects);
                     tray::update_tray(&tick_handle, &snap);
 
+                    let dismiss_sec = snap
+                        .prompt_auto_dismiss_ratio
+                        .map(|r| (r * 90.0).round() as i32);
                     let emit_key = format!(
-                        "{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                        "{:?}|{}|{}|{}|{}|{:?}|{}|{}|{}|{}|{}|{}|{}|{}",
                         snap.phase,
                         snap.away,
                         snap.sit_prompted,
                         snap.prompt_preview,
+                        snap.prompt_hovered,
+                        dismiss_sec,
                         snap.fullscreen_busy,
                         snap.work_clock,
                         snap.overtime_clock,

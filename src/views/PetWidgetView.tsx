@@ -102,12 +102,12 @@ export function PetWidgetView() {
   const { row, fps } = resolvePetAnimation(snap, dock.dragging, reaction);
   const statusSummary = getStatusSummary(snap, vis);
 
+  const isDue =
+    snap.phase === "prompted" ||
+    (snap.phase === "standing" && snap.sitPrompted);
+
   const showPill =
-    !dock.tucked &&
-    (hovered ||
-      pillFlashed ||
-      snap.phase === "prompted" ||
-      (snap.phase === "standing" && snap.sitPrompted));
+    !dock.tucked && (hovered || pillFlashed || isDue);
 
   const triggerReaction = (kind: "happy" | "alert", durationMs = 1400) => {
     if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
@@ -262,6 +262,7 @@ export function PetWidgetView() {
         {dock.tucked && (
           <span
             aria-hidden="true"
+            className={isDue ? "banner-pulse-dot" : undefined}
             style={{
               position: "absolute",
               top: 10,
@@ -279,6 +280,7 @@ export function PetWidgetView() {
       {/* Minimal Linear Timing Pill (shown on hover, prompt, or click flash) */}
       <button
         type="button"
+        tabIndex={-1}
         data-no-drag
         className="pet-pill"
         onClick={(e) => {
@@ -302,17 +304,19 @@ export function PetWidgetView() {
           padding: "0 10px",
           maxWidth: 140,
           borderRadius: "var(--rounded-pill)",
-          background: "var(--overlay-bg)",
+          background: "var(--pet-pill-bg)",
           border: `1px solid ${
             vis.accentBorder
-              ? "var(--overlay-border-strong)"
-              : "var(--overlay-border)"
+              ? "var(--pet-pill-border-accent)"
+              : "var(--pet-pill-border)"
           }`,
-          boxShadow: "var(--overlay-highlight)",
+          boxShadow: "var(--pet-pill-shadow)",
           overflow: "hidden",
         }}
       >
         <span
+          aria-hidden="true"
+          className={isDue ? "banner-pulse-dot" : undefined}
           style={{
             width: 6,
             height: 6,
@@ -341,22 +345,18 @@ export function PetWidgetView() {
             aria-hidden="true"
             style={{
               position: "absolute",
-              left: 10,
-              right: 10,
+              left: 11,
+              right: 11,
               bottom: 0,
               height: 1.5,
               pointerEvents: "none",
             }}
           >
             <span
+              className="pet-pill-progress"
               style={{
-                display: "block",
-                height: "100%",
                 width: `${Math.round(vis.progress * 100)}%`,
                 background: vis.progressColor,
-                opacity: 0.72,
-                borderRadius: 9999,
-                transition: "width 400ms linear, background-color 200ms ease",
               }}
             />
           </span>

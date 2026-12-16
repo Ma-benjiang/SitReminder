@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Minus, Monitor, Moon, Plus, Sun } from "lucide-react";
 import type { ThemeMode } from "../types";
 
@@ -55,8 +55,94 @@ export function StepperRow({
 }) {
   const canDec = value > min;
   const canInc = value < max;
-  const dec = () => onChange(Math.max(min, value - step));
-  const inc = () => onChange(Math.min(max, value + step));
+
+  const latestRef = useRef({ value, min, max, step, onChange });
+  latestRef.current = { value, min, max, step, onChange };
+
+  const delayTimerRef = useRef<number | null>(null);
+  const repeatTimerRef = useRef<number | null>(null);
+  const didRepeatRef = useRef(false);
+
+  const stopRepeat = useCallback(() => {
+    if (delayTimerRef.current !== null) {
+      window.clearTimeout(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
+    if (repeatTimerRef.current !== null) {
+      window.clearInterval(repeatTimerRef.current);
+      repeatTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("blur", stopRepeat);
+    return () => {
+      window.removeEventListener("blur", stopRepeat);
+      stopRepeat();
+    };
+  }, [stopRepeat]);
+
+  const applyDelta = useCallback((delta: number) => {
+    const cur = latestRef.current;
+    const next = Math.max(cur.min, Math.min(cur.max, cur.value + delta));
+    if (next !== cur.value) {
+      cur.value = next;
+      cur.onChange(next);
+      return true;
+    }
+    return false;
+  }, []);
+
+  const startRepeat = (dir: -1 | 1) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    if ((dir === -1 && !canDec) || (dir === 1 && !canInc)) return;
+    stopRepeat();
+    didRepeatRef.current = false;
+
+    delayTimerRef.current = window.setTimeout(() => {
+      didRepeatRef.current = true;
+      if (!applyDelta(dir * latestRef.current.step)) {
+        stopRepeat();
+        return;
+      }
+      repeatTimerRef.current = window.setInterval(() => {
+        if (!applyDelta(dir * latestRef.current.step)) {
+          stopRepeat();
+        }
+      }, 75);
+    }, 380);
+  };
+
+  const handleStepClick = (dir: -1 | 1) => () => {
+    stopRepeat();
+    if (didRepeatRef.current) {
+      didRepeatRef.current = false;
+      return;
+    }
+    applyDelta(dir * step);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowUp" || e.key === "ArrowRight") {
+      e.preventDefault();
+      applyDelta(step);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      applyDelta(-step);
+    } else if (e.key === "PageUp") {
+      e.preventDefault();
+      applyDelta(step * 5);
+    } else if (e.key === "PageDown") {
+      e.preventDefault();
+      applyDelta(-step * 5);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      if (value !== min) onChange(min);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      if (value !== max) onChange(max);
+    }
+  };
 
   return (
     <div
@@ -87,21 +173,25 @@ export function StepperRow({
       </div>
 
       <div
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          background: "var(--surface-2)",
-          border: "1px solid var(--hairline)",
-          borderRadius: "var(--rounded-md)",
-          overflow: "hidden",
-          flexShrink: 0,
-        }}
+        role="spinbutton"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        aria-valuetext={`${value} ${unit}`}
+        onKeyDown={handleKeyDown}
+        className="stepper-shell"
       >
         <button
           type="button"
           className="stepper-btn"
           disabled={!canDec}
-          onClick={dec}
+          onPointerDown={startRepeat(-1)}
+          onPointerUp={stopRepeat}
+          onPointerLeave={stopRepeat}
+          onPointerCancel={stopRepeat}
+          onClick={handleStepClick(-1)}
           aria-label={decAria}
           style={{ borderRight: "1px solid var(--hairline)" }}
         >
@@ -125,7 +215,11 @@ export function StepperRow({
           type="button"
           className="stepper-btn"
           disabled={!canInc}
-          onClick={inc}
+          onPointerDown={startRepeat(1)}
+          onPointerUp={stopRepeat}
+          onPointerLeave={stopRepeat}
+          onPointerCancel={stopRepeat}
+          onClick={handleStepClick(1)}
           aria-label={incAria}
           style={{ borderLeft: "1px solid var(--hairline)" }}
         >
@@ -147,6 +241,21 @@ export function SegmentedRow<T extends string>({
   options: { id: T; label: string; icon?: ReactNode }[];
   onChange: (next: T) => void;
 }) {
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const handleGroupKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const curIdx = Math.max(
+      0,
+      options.findIndex((opt) => opt.id === value)
+    );
+    const delta = e.key === "ArrowRight" ? 1 : -1;
+    const nextIdx = (curIdx + delta + options.length) % options.length;
+    onChange(options[nextIdx].id);
+    btnRefs.current[nextIdx]?.focus();
+  };
+
   return (
     <div
       style={{
@@ -159,8 +268,9 @@ export function SegmentedRow<T extends string>({
       <span style={{ fontSize: 13, color: "var(--ink)" }}>{label}</span>
 
       <div
-        role="group"
+        role="radiogroup"
         aria-label={label}
+        onKeyDown={handleGroupKeyDown}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -171,12 +281,18 @@ export function SegmentedRow<T extends string>({
           border: "1px solid var(--hairline)",
         }}
       >
-        {options.map((opt) => {
+        {options.map((opt, idx) => {
           const active = value === opt.id;
           return (
             <button
               key={opt.id}
+              ref={(el) => {
+                btnRefs.current[idx] = el;
+              }}
               type="button"
+              role="radio"
+              aria-checked={active}
+              tabIndex={active ? 0 : -1}
               className={`segment-btn${active ? " is-active" : ""}`}
               onClick={() => onChange(opt.id)}
             >
@@ -204,6 +320,8 @@ export function ToggleRow({
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
       className="row-interactive"
       onClick={() => onChange(!checked)}
       style={{
@@ -236,31 +354,9 @@ export function ToggleRow({
 
       <span
         aria-hidden="true"
-        style={{
-          width: 32,
-          height: 18,
-          borderRadius: "9999px",
-          background: checked ? "var(--primary)" : "var(--surface-3)",
-          border: `1px solid ${
-            checked ? "var(--primary)" : "var(--hairline-strong)"
-          }`,
-          padding: 2,
-          display: "inline-flex",
-          alignItems: "center",
-          transition: "background-color 140ms ease, border-color 140ms ease",
-          flexShrink: 0,
-        }}
+        className={`toggle-track${checked ? " is-checked" : ""}`}
       >
-        <span
-          style={{
-            width: 12,
-            height: 12,
-            borderRadius: "9999px",
-            background: "var(--on-primary)",
-            transform: checked ? "translateX(14px)" : "translateX(0px)",
-            transition: "transform 140ms ease",
-          }}
-        />
+        <span className="toggle-thumb" />
       </span>
     </button>
   );

@@ -139,6 +139,8 @@ pub struct UiSnapshot {
     pub away: bool,
     pub sit_prompted: bool,
     pub prompt_preview: bool,
+    pub prompt_hovered: bool,
+    pub prompt_auto_dismiss_ratio: Option<f64>,
     pub onboarding_completed: bool,
     pub fullscreen_busy: bool,
     pub shortcut_registered: bool,

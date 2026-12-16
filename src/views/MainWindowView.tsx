@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { BarChart3, Compass, Settings } from "lucide-react";
 import { useAppState } from "../hooks/useAppState";
-import { getMessages } from "../i18n";
+import { fallbackLanguage, getMessages } from "../i18n";
 import { OnboardingView } from "./OnboardingView";
 import { SettingsView } from "./SettingsView";
 import { StatsView } from "./StatsView";
@@ -25,6 +25,8 @@ export function MainWindowView() {
     const t = initialTab();
     return t === "settings" ? "settings" : "stats";
   });
+  const statsTabRef = useRef<HTMLButtonElement | null>(null);
+  const settingsTabRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const unlistenPromise = listen<string>("navigate-tab", (event) => {
@@ -91,8 +93,16 @@ export function MainWindowView() {
     return <OnboardingView onBackToMain={() => setTab(returnTab)} />;
   }
 
-  const lang = snap?.settings.language ?? "zh";
+  const lang = snap?.settings.language ?? fallbackLanguage();
   const m = getMessages(lang).mainTabs;
+
+  const handleTabListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next: MainTabKey = tab === "stats" ? "settings" : "stats";
+    selectMainTab(next);
+    (next === "stats" ? statsTabRef : settingsTabRef).current?.focus();
+  };
 
   return (
     <div
@@ -118,7 +128,8 @@ export function MainWindowView() {
       >
         <div
           role="tablist"
-          aria-label="主视图切换"
+          aria-label={m.tablistAria}
+          onKeyDown={handleTabListKeyDown}
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -130,12 +141,14 @@ export function MainWindowView() {
           }}
         >
           <TabBtn
+            buttonRef={statsTabRef}
             active={tab === "stats"}
             onClick={() => selectMainTab("stats")}
             icon={<BarChart3 size={12.5} strokeWidth={1.8} />}
             label={m.stats}
           />
           <TabBtn
+            buttonRef={settingsTabRef}
             active={tab === "settings"}
             onClick={() => selectMainTab("settings")}
             icon={<Settings size={12.5} strokeWidth={1.8} />}
@@ -158,7 +171,7 @@ export function MainWindowView() {
       </div>
 
       {/* Tab panel */}
-      <div style={{ flex: 1 }}>
+      <div key={tab} role="tabpanel" className="panel-enter" style={{ flex: 1 }}>
         {tab === "stats" ? <StatsView embedded /> : <SettingsView embedded />}
       </div>
     </div>
@@ -166,11 +179,13 @@ export function MainWindowView() {
 }
 
 function TabBtn({
+  buttonRef,
   active,
   onClick,
   icon,
   label,
 }: {
+  buttonRef?: React.Ref<HTMLButtonElement>;
   active: boolean;
   onClick: () => void;
   icon: React.ReactNode;
@@ -178,9 +193,11 @@ function TabBtn({
 }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       role="tab"
       aria-selected={active}
+      tabIndex={active ? 0 : -1}
       className={`segment-btn${active ? " is-active" : ""}`}
       onClick={onClick}
       style={{ padding: "0 12px", gap: 6 }}

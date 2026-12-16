@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Pause, Play, Settings } from "lucide-react";
 import { useAppState } from "../hooks/useAppState";
 import {
+  fallbackLanguage,
   formatCompactDuration,
   formatLongDuration,
   getMessages,
@@ -15,7 +16,7 @@ export function StatsView({ embedded = false }: { embedded?: boolean }) {
   const snap = useAppState();
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
 
-  const lang = snap?.settings.language ?? "zh";
+  const lang = snap?.settings.language ?? fallbackLanguage();
   const m = getMessages(lang).stats;
 
   if (!snap) {
@@ -63,7 +64,7 @@ export function StatsView({ embedded = false }: { embedded?: boolean }) {
           gap: 12,
         }}
       >
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div className="eyebrow">{m.eyebrow}</div>
           <div
             style={{
@@ -72,6 +73,9 @@ export function StatsView({ embedded = false }: { embedded?: boolean }) {
               fontWeight: 600,
               letterSpacing: "-0.4px",
               color: "var(--ink)",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
             }}
           >
             {m.title}
@@ -323,17 +327,18 @@ export function StatsView({ embedded = false }: { embedded?: boolean }) {
                     rx={4}
                     fill="var(--chart-track)"
                   />
-                  {h > 0 && (
-                    <rect
-                      x={cx - barW / 2}
-                      y={y}
-                      width={barW}
-                      height={h}
-                      rx={4}
-                      fill={fill}
-                    />
-                  )}
+                  <rect
+                    className="chart-bar"
+                    x={cx - barW / 2}
+                    y={y}
+                    width={barW}
+                    height={h}
+                    rx={4}
+                    fill={fill}
+                    opacity={h > 0 ? 1 : 0}
+                  />
                   <text
+                    className="chart-bar-label tabular"
                     x={cx}
                     y={h > 0 ? y - 4 : 78}
                     textAnchor="middle"
@@ -344,7 +349,6 @@ export function StatsView({ embedded = false }: { embedded?: boolean }) {
                     }
                     fontSize="10"
                     fontWeight="500"
-                    style={{ fontVariantNumeric: "tabular-nums" }}
                   >
                     {day.standMinutes}
                   </text>

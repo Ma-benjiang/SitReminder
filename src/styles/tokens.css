@@ -48,22 +48,76 @@
   --focus-ring: 0 0 0 2px rgba(94, 105, 209, 0.5);
   --dot-halo: 0 0 0 2px rgba(94, 106, 210, 0.28);
 
+  --prompt-progress-track: rgba(255, 255, 255, 0.07);
+  --prompt-progress-fill: rgba(130, 143, 255, 0.62);
+  --prompt-progress-fill-sit: rgba(39, 166, 68, 0.68);
+  --pet-pill-bg: rgba(20, 21, 24, 0.88);
+  --pet-pill-border: rgba(255, 255, 255, 0.11);
+  --pet-pill-border-accent: rgba(130, 143, 255, 0.44);
+  --pet-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.36);
+  --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --segment-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.24);
+
   --rounded-xs: 4px;
   --rounded-sm: 6px;
   --rounded-md: 8px;
   --rounded-lg: 12px;
   --rounded-pill: 9999px;
+  --overlay-radius-prompt: 18px;
+  --overlay-radius-toast: 16px;
 
-  --font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  /* Linear Motion Physics */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 110ms;
+  --dur-normal: 160ms;
+  --dur-slow: 220ms;
+
+  --font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
+    system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace;
 }
 
-html.platform-macos[data-theme="dark"],
-html.platform-macos:root {
+html.platform-macos {
+  --font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --overlay-radius-prompt: 18px;
+  --overlay-radius-toast: 16px;
+}
+
+html.platform-macos:not([data-theme="light"]) {
   --glass-surface-bg: rgba(14, 15, 19, 0.22);
   --glass-surface-border: transparent;
   --glass-surface-highlight: none;
+  --pet-pill-bg: rgba(18, 19, 23, 0.82);
+}
+
+html.platform-windows {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --overlay-radius-prompt: 8px;
+  --overlay-radius-toast: 8px;
+}
+
+html.platform-windows:not([data-theme="light"]) {
+  --glass-surface-bg: #111215;
+  --glass-surface-border: #2e313a;
+  --glass-surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.085),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+  --glass-btn-bg: rgba(255, 255, 255, 0.065);
+  --glass-btn-hover: rgba(255, 255, 255, 0.12);
+  --glass-btn-active: rgba(255, 255, 255, 0.16);
+  --glass-btn-border: rgba(255, 255, 255, 0.1);
+  --pet-pill-bg: #16181c;
+  --pet-pill-border: #30333c;
+  --pet-pill-border-accent: rgba(130, 143, 255, 0.48);
+  --pet-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.085),
+    0 2px 6px rgba(0, 0, 0, 0.42);
 }
 
 [data-theme="light"] {
@@ -115,10 +169,34 @@ html.platform-macos:root {
   --primary-border: rgba(0, 0, 0, 0.08);
   --focus-ring: 0 0 0 2px rgba(94, 106, 210, 0.38);
   --dot-halo: 0 0 0 2px rgba(94, 106, 210, 0.22);
+
+  --prompt-progress-track: rgba(17, 19, 24, 0.065);
+  --prompt-progress-fill: rgba(94, 106, 210, 0.56);
+  --prompt-progress-fill-sit: rgba(34, 150, 61, 0.62);
+  --pet-pill-bg: rgba(255, 255, 255, 0.92);
+  --pet-pill-border: rgba(17, 19, 24, 0.12);
+  --pet-pill-border-accent: rgba(94, 106, 210, 0.42);
+  --pet-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(17, 19, 24, 0.11);
+  --toggle-thumb-shadow: 0 1px 2px rgba(17, 19, 24, 0.18);
+  --segment-active-shadow: 0 1px 2px rgba(17, 19, 24, 0.08);
 }
 
 html.platform-macos[data-theme="light"] {
   --glass-surface-bg: rgba(255, 255, 255, 0.14);
   --glass-surface-border: transparent;
   --glass-surface-highlight: none;
+  --pet-pill-bg: rgba(255, 255, 255, 0.85);
+}
+
+html.platform-windows[data-theme="light"] {
+  --glass-surface-bg: #fcfcfd;
+  --glass-surface-border: #cdd4e0;
+  --glass-surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 0 0 1px rgba(17, 19, 24, 0.03);
+  --pet-pill-bg: #ffffff;
+  --pet-pill-border: #c8d0dc;
+  --pet-pill-border-accent: rgba(94, 106, 210, 0.46);
+  --pet-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 2px 6px rgba(17, 19, 24, 0.13);
 }

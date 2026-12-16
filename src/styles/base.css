@@ -15,6 +15,8 @@ body,
   font-size: 13px;
   line-height: 1.45;
   color: var(--ink);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   user-select: none;
@@ -65,9 +67,18 @@ button {
   padding: 0;
 }
 
-button:focus-visible {
+button:focus-visible,
+[tabindex="0"]:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+
+html.view-minibar button:focus,
+html.view-minibar button:focus-visible,
+html.view-toast button:focus,
+html.view-toast button:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .btn-primary {
@@ -83,7 +94,9 @@ button:focus-visible {
   font-size: 12.5px;
   font-weight: 500;
   border: 1px solid var(--primary-border);
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .btn-primary:hover {
@@ -92,6 +105,7 @@ button:focus-visible {
 
 .btn-primary:active {
   background: var(--primary-focus);
+  transform: scale(0.975);
 }
 
 .btn-secondary {
@@ -107,16 +121,24 @@ button:focus-visible {
   font-size: 12.5px;
   font-weight: 500;
   border: 1px solid var(--hairline);
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: var(--surface-2);
   border-color: var(--hairline-strong);
 }
 
-.btn-secondary:active {
+.btn-secondary:active:not(:disabled) {
   background: var(--surface-3);
+  transform: scale(0.975);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .icon-btn {
@@ -127,7 +149,9 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   color: var(--ink-subtle);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .icon-btn:hover {
@@ -137,13 +161,16 @@ button:focus-visible {
 
 .icon-btn:active {
   background: var(--surface-4);
+  transform: scale(0.95);
 }
 
 .ghost-link {
   font-size: 11.5px;
   color: var(--ink-subtle);
   border-radius: var(--rounded-xs);
-  transition: color 120ms ease, background-color 120ms ease;
+  transition: color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .ghost-link:hover {
@@ -152,6 +179,7 @@ button:focus-visible {
 
 .ghost-link:active {
   color: var(--ink-muted);
+  transform: scale(0.975);
 }
 
 .glass-btn-primary,
@@ -166,7 +194,9 @@ button:focus-visible {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .glass-btn-primary {
@@ -182,6 +212,7 @@ button:focus-visible {
 
 .glass-btn-primary:active {
   background: var(--primary-focus);
+  transform: scale(0.975);
 }
 
 .glass-btn-success {
@@ -197,6 +228,7 @@ button:focus-visible {
 
 .glass-btn-success:active {
   background: var(--semantic-success-active);
+  transform: scale(0.975);
 }
 
 .glass-btn-secondary {
@@ -212,6 +244,7 @@ button:focus-visible {
 
 .glass-btn-secondary:active {
   background: var(--glass-btn-active);
+  transform: scale(0.975);
 }
 
 .glass-close-btn {
@@ -222,12 +255,18 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   color: var(--ink-tertiary);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .glass-close-btn:hover {
   background: var(--glass-close-hover);
   color: var(--ink);
+}
+
+.glass-close-btn:active {
+  transform: scale(0.93);
 }
 
 .pill-action {
@@ -240,7 +279,9 @@ button:focus-visible {
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .pill-action:hover {
@@ -250,6 +291,7 @@ button:focus-visible {
 
 .pill-action:active {
   background: var(--surface-2);
+  transform: scale(0.975);
 }
 
 .pill-action-primary {
@@ -262,7 +304,9 @@ button:focus-visible {
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .pill-action-primary:hover {
@@ -271,10 +315,11 @@ button:focus-visible {
 
 .pill-action-primary:active {
   background: var(--primary-focus);
+  transform: scale(0.975);
 }
 
 .row-interactive {
-  transition: background-color 100ms ease;
+  transition: background-color 100ms var(--ease-out);
 }
 
 .row-interactive:hover,
@@ -286,6 +331,54 @@ button:focus-visible {
   background: var(--surface-3);
 }
 
+.toggle-track {
+  width: 32px;
+  height: 18px;
+  border-radius: var(--rounded-pill);
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  background: var(--surface-3);
+  border: 1px solid var(--hairline-strong);
+  transition: background-color var(--dur-normal) var(--ease-out),
+    border-color var(--dur-normal) var(--ease-out);
+}
+
+.toggle-track.is-checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.toggle-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--rounded-pill);
+  background: var(--on-primary);
+  box-shadow: var(--toggle-thumb-shadow);
+  transform: translateX(0px);
+  transition: transform 190ms var(--ease-spring);
+}
+
+.toggle-track.is-checked .toggle-thumb {
+  transform: translateX(14px);
+}
+
+.stepper-shell {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--rounded-md);
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.stepper-shell:focus-within {
+  border-color: var(--hairline-strong);
+}
+
 .stepper-btn {
   width: 28px;
   height: 25px;
@@ -293,7 +386,8 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   color: var(--ink-subtle);
-  transition: background-color 100ms ease, color 100ms ease;
+  transition: background-color 100ms var(--ease-out),
+    color 100ms var(--ease-out);
 }
 
 .stepper-btn:hover:not(:disabled) {
@@ -322,7 +416,11 @@ button:focus-visible {
   background: transparent;
   color: var(--ink-subtle);
   border: 1px solid transparent;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .segment-btn:hover:not(.is-active) {
@@ -330,16 +428,49 @@ button:focus-visible {
   color: var(--ink);
 }
 
+.segment-btn:active {
+  transform: scale(0.975);
+}
+
 .segment-btn.is-active {
   background: var(--surface-1);
   color: var(--ink);
   border-color: var(--hairline-strong);
+  box-shadow: var(--segment-active-shadow);
+}
+
+.toast-body-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.chart-bar {
+  transition: height 260ms var(--ease-out), y 260ms var(--ease-out),
+    fill var(--dur-normal) var(--ease-out), opacity var(--dur-normal) var(--ease-out);
+}
+
+.chart-bar-label {
+  transition: y 260ms var(--ease-out), fill var(--dur-normal) var(--ease-out);
 }
 
 @keyframes overlay-in {
   from {
     opacity: 0;
     transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes panel-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -372,6 +503,21 @@ button:focus-visible {
   }
 }
 
+@keyframes pet-pat-bounce {
+  0% {
+    transform: scale(1, 1) translateY(0);
+  }
+  30% {
+    transform: scale(1.07, 0.93) translateY(1px);
+  }
+  65% {
+    transform: scale(0.97, 1.04) translateY(-3px);
+  }
+  100% {
+    transform: scale(1, 1) translateY(0);
+  }
+}
+
 @keyframes banner-pulse-dot {
   0%,
   100% {
@@ -385,39 +531,132 @@ button:focus-visible {
 }
 
 .overlay-enter {
-  animation: overlay-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: overlay-in var(--dur-normal) var(--ease-out) both;
+}
+
+.panel-enter {
+  animation: panel-fade-in 170ms var(--ease-out) both;
 }
 
 .banner-enter {
-  animation: glass-fade-in 180ms ease-out both;
+  animation: glass-fade-in 180ms var(--ease-out) both;
 }
 
 .banner-nudging {
-  animation: pet-nudge-hop 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pet-nudge-hop 460ms var(--ease-spring);
+}
+
+.pet-pat-bounce {
+  animation: pet-pat-bounce 340ms var(--ease-spring);
 }
 
 .banner-pulse-dot {
   animation: banner-pulse-dot 2.2s ease-in-out infinite;
 }
 
+.prompt-progress-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  border-radius: var(--rounded-pill);
+  transition: transform 1s linear;
+  will-change: transform;
+}
+
+.prompt-progress-bar.is-paused {
+  transition: none;
+}
+
 .pet-stage {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 200ms var(--ease-spring);
 }
 
 .pet-pill {
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 170ms var(--ease-out), transform 170ms var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+}
+
+html.platform-windows .pet-pill {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.pet-pill-progress {
+  display: block;
+  height: 100%;
+  opacity: 0.72;
+  border-radius: var(--rounded-pill);
+  transition: width 400ms linear, background-color var(--dur-slow) var(--ease-out);
+}
+
+.onboarding-step-bar {
+  width: 24px;
+  height: 3px;
+  border-radius: var(--rounded-pill);
+  transition: background-color var(--dur-normal) var(--ease-out);
+}
+
+.pet-pill:hover {
+  border-color: var(--pet-pill-border-accent);
+}
+
+.pet-pill:active {
+  transform: translate(-50%, 0.5px) scale(0.97) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .overlay-enter,
+  .panel-enter,
   .banner-enter,
   .banner-nudging,
+  .pet-pat-bounce,
   .banner-pulse-dot {
-    animation: none;
+    animation: none !important;
   }
   .pet-stage,
-  .pet-pill {
-    transition: none;
+  .pet-pill,
+  .pet-pill-progress,
+  .prompt-progress-bar,
+  .onboarding-step-bar,
+  .chart-bar,
+  .chart-bar-label,
+  .toggle-track,
+  .toggle-thumb,
+  .stepper-shell,
+  .btn-primary,
+  .btn-secondary,
+  .icon-btn,
+  .ghost-link,
+  .glass-btn-primary,
+  .glass-btn-success,
+  .glass-btn-secondary,
+  .glass-close-btn,
+  .pill-action,
+  .pill-action-primary,
+  .segment-btn,
+  .stepper-btn,
+  .row-interactive {
+    transition: none !important;
+  }
+  .btn-primary:active,
+  .btn-secondary:active,
+  .icon-btn:active,
+  .ghost-link:active,
+  .glass-btn-primary:active,
+  .glass-btn-success:active,
+  .glass-btn-secondary:active,
+  .glass-close-btn:active,
+  .pill-action:active,
+  .pill-action-primary:active,
+  .segment-btn:active {
+    transform: none !important;
+  }
+  .pet-pill:active {
+    transform: translate(-50%, 0px) !important;
   }
 }
 

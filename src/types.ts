@@ -50,6 +50,8 @@ export interface UiSnapshot {
   away: boolean;
   sitPrompted: boolean;
   promptPreview: boolean;
+  promptHovered: boolean;
+  promptAutoDismissRatio: number | null;
   onboardingCompleted: boolean;
   fullscreenBusy: boolean;
   shortcutRegistered: boolean;

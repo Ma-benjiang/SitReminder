@@ -4,6 +4,7 @@ export interface Messages {
   loadingStats: string;
   loadingSettings: string;
   mainTabs: {
+    tablistAria: string;
     stats: string;
     settings: string;
     guide: string;
@@ -35,6 +36,7 @@ export interface Messages {
     title: string;
     subtitleLive: string;
     subtitlePreview: string;
+    subtitlePreviewWin: string;
     autoDeferHint: string;
     quietOneHour: string;
     previewHint: string;
@@ -99,7 +101,9 @@ export interface Messages {
     languageZh: string;
     languageEn: string;
     showOverlayLabel: string;
+    showOverlayLabelWin: string;
     showOverlayDesc: string;
+    showOverlayDescWin: string;
     pauseFullscreenLabel: string;
     pauseFullscreenDesc: string;
     playSoundLabel: string;
@@ -199,6 +203,7 @@ const MESSAGES: Record<Language, Messages> = {
     loadingStats: "正在加载统计…",
     loadingSettings: "正在加载设置…",
     mainTabs: {
+      tablistAria: "主视图切换",
       stats: "统计",
       settings: "设置",
       guide: "引导",
@@ -233,6 +238,7 @@ const MESSAGES: Record<Language, Messages> = {
       title: "该站起来了",
       subtitleLive: "站着继续办公，让身体换个姿势",
       subtitlePreview: "到点时在右上角轻柔提醒 · 仅预览",
+      subtitlePreviewWin: "到点时在右下角轻柔提醒 · 仅预览",
       autoDeferHint: "90 秒无操作自动顺延 5 分钟",
       quietOneHour: "免打扰 1h",
       previewHint: "预览模式不会改动当前计时与统计",
@@ -299,7 +305,9 @@ const MESSAGES: Record<Language, Messages> = {
       languageZh: "中文",
       languageEn: "English",
       showOverlayLabel: "到点弹出右上角桌宠通知",
+      showOverlayLabelWin: "到点弹出右下角桌宠通知",
       showOverlayDesc: "从当前屏幕右上角滑出带动态桌宠的提醒横幅，醒目且不遮屏",
+      showOverlayDescWin: "从当前屏幕右下角弹出带动态桌宠的提醒横幅，醒目且不遮屏",
       pauseFullscreenLabel: "全屏应用时静默延后",
       pauseFullscreenDesc: "演示、全屏视频或会议共享时暂不弹窗，退出后再提醒",
       playSoundLabel: "提醒时播放提示音",
@@ -371,6 +379,7 @@ const MESSAGES: Record<Language, Messages> = {
     loadingStats: "Loading analytics…",
     loadingSettings: "Loading preferences…",
     mainTabs: {
+      tablistAria: "Main navigation",
       stats: "Analytics",
       settings: "Preferences",
       guide: "Guide",
@@ -405,6 +414,7 @@ const MESSAGES: Record<Language, Messages> = {
       title: "Time to stand up",
       subtitleLive: "Stand and stretch while you work",
       subtitlePreview: "Preview of your top-right reminder",
+      subtitlePreviewWin: "Preview of your bottom-right reminder",
       autoDeferHint: "Auto-defers 5m if ignored 90s",
       quietOneHour: "Quiet 1h",
       previewHint: "Preview does not alter timers or stats",
@@ -436,7 +446,8 @@ const MESSAGES: Record<Language, Messages> = {
       kpiSit: "Sat today",
       kpiAvg: "Avg. stand",
       chartTitle: "Last 7 Days Standing",
-      chartSummary: (rounds, standText) => `7d: ${rounds} stands · ${standText}`,
+      chartSummary: (rounds, standText) =>
+        `7d: ${rounds} ${rounds === 1 ? "stand" : "stands"} · ${standText}`,
       chartHover: (dayLabel, standText, sitText) =>
         `${dayLabel} · Stood ${standText} / Sat ${sitText}`,
       chartEmpty: "Complete a standing session to track your daily trend here",
@@ -448,7 +459,7 @@ const MESSAGES: Record<Language, Messages> = {
       colLongest: "Longest",
       colRatio: "Ratio",
       footer: (rounds, standText, activeDays30) =>
-        `Lifetime: ${rounds} stands · ${standText} · ${activeDays30} active days (30d)`,
+        `Lifetime: ${rounds} ${rounds === 1 ? "stand" : "stands"} · ${standText} · ${activeDays30} active ${activeDays30 === 1 ? "day" : "days"} (30d)`,
     },
     settings: {
       eyebrow: "PREFERENCES",
@@ -472,7 +483,11 @@ const MESSAGES: Record<Language, Messages> = {
       languageZh: "中文",
       languageEn: "English",
       showOverlayLabel: "Top-right pet reminder banner",
-      showOverlayDesc: "Slides in from your active screen's top-right notification area without blocking work",
+      showOverlayLabelWin: "Bottom-right pet reminder banner",
+      showOverlayDesc:
+        "Slides in from your active screen's top-right notification area without blocking work",
+      showOverlayDescWin:
+        "Appears in your active screen's bottom-right notification area without blocking work",
       pauseFullscreenLabel: "Silence in fullscreen apps",
       pauseFullscreenDesc: "Defer popups during presentations, videos, or screen sharing",
       playSoundLabel: "Play sound cues",
@@ -496,7 +511,8 @@ const MESSAGES: Record<Language, Messages> = {
       shortcutConflictTooltip:
         "Global shortcut registration failed; may be used by another app",
       previewButton: "Preview reminder",
-      footer: (rounds, standText) => `Lifetime: ${rounds} stands · ${standText}`,
+      footer: (rounds, standText) =>
+        `Lifetime: ${rounds} ${rounds === 1 ? "stand" : "stands"} · ${standText}`,
     },
     onboarding: {
       stepLabel: (step, total) => `STEP ${step} OF ${total}`,
@@ -546,6 +562,10 @@ const MESSAGES: Record<Language, Messages> = {
     },
   },
 };
+
+export function fallbackLanguage(): Language {
+  return /^en/i.test(navigator.language) ? "en" : "zh";
+}
 
 export function getMessages(lang: Language): Messages {
   return MESSAGES[lang] ?? MESSAGES.zh;

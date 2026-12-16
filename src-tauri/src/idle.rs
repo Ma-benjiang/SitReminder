@@ -134,10 +134,55 @@ pub fn seconds_since_last_input() -> f64 {
 }
 
 #[cfg(target_os = "windows")]
+pub fn is_workstation_locked() -> bool {
+    use std::ffi::c_void;
+    use windows_sys::Win32::System::StationsAndDesktops::{
+        CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_READOBJECTS, UOI_NAME,
+    };
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_NOT_PRESENT};
+
+    unsafe {
+        let hdesk = OpenInputDesktop(0, 0, DESKTOP_READOBJECTS);
+        if hdesk.is_null() {
+            // Secure desktop (Win+L lock screen, UAC prompt, or Ctrl+Alt+Del)
+            return true;
+        }
+        let mut buf = [0u16; 64];
+        let mut needed: u32 = 0;
+        let ok = GetUserObjectInformationW(
+            hdesk,
+            UOI_NAME,
+            buf.as_mut_ptr().cast::<c_void>(),
+            (buf.len() * std::mem::size_of::<u16>()) as u32,
+            &mut needed,
+        );
+        CloseDesktop(hdesk);
+        if ok != 0 {
+            let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            let name = String::from_utf16_lossy(&buf[..len]);
+            if !name.eq_ignore_ascii_case("Default") {
+                return true;
+            }
+        }
+
+        let mut state = 0i32;
+        if SHQueryUserNotificationState(&mut state) >= 0 && state == QUNS_NOT_PRESENT {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "windows")]
 pub fn is_left_mouse_down() -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 
     unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_workstation_locked() -> bool {
+    false
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

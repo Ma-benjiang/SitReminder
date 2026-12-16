@@ -10,6 +10,54 @@ pub struct TrayCache {
     pub last_title: String,
     pub last_tooltip: String,
     pub last_menu_sig: String,
+    #[cfg(target_os = "windows")]
+    pub last_win_taskbar_light: Option<bool>,
+    #[cfg(target_os = "windows")]
+    pub theme_poll_counter: u32,
+}
+
+#[cfg(target_os = "windows")]
+fn read_personalize_dword(value_name: &str) -> Option<u32> {
+    use std::ffi::c_void;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+    };
+
+    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+        .encode_utf16()
+        .collect();
+    let val_wide: Vec<u16> = value_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut data: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            val_wide.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut data as *mut u32).cast::<c_void>(),
+            &mut size,
+        )
+    };
+    if status == ERROR_SUCCESS {
+        Some(data)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn detect_windows_taskbar_light() -> Option<bool> {
+    // SystemUsesLightTheme controls the Windows 10/11 taskbar & system tray surface;
+    // fall back to AppsUseLightTheme if unavailable on older builds.
+    read_personalize_dword("SystemUsesLightTheme")
+        .or_else(|| read_personalize_dword("AppsUseLightTheme"))
+        .map(|v| v != 0)
 }
 
 #[cfg(target_os = "macos")]
@@ -17,22 +65,59 @@ fn load_tray_icon() -> Option<Image<'static>> {
     Image::from_bytes(include_bytes!("../icons/tray-icon.png")).ok()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn load_tray_icon_for_taskbar(taskbar_light: Option<bool>) -> Option<Image<'static>> {
+    let bytes: &'static [u8] = match taskbar_light {
+        Some(false) => include_bytes!("../icons/tray-icon-win-dark.png"),
+        Some(true) => include_bytes!("../icons/tray-icon-win-light.png"),
+        None => include_bytes!("../icons/tray-icon-win.png"),
+    };
+    Image::from_bytes(bytes)
+        .ok()
+        .or_else(|| Image::from_bytes(include_bytes!("../icons/tray-icon-win.png")).ok())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn load_tray_icon() -> Option<Image<'static>> {
     Image::from_bytes(include_bytes!("../icons/tray-icon-win.png")).ok()
 }
 
+/// Safely truncate a tray tooltip to Win32 `NOTIFYICONDATAW.szTip`'s 127 UTF-16 code unit limit
+/// (128 u16 buffer including NUL terminator) on a clean character boundary.
+#[allow(dead_code)]
+pub fn truncate_win32_tooltip(text: &str) -> String {
+    const MAX_UTF16_UNITS: usize = 127;
+    if text.encode_utf16().count() <= MAX_UTF16_UNITS {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut units = 0usize;
+    for ch in text.chars() {
+        let len = ch.len_utf16();
+        if units + len > MAX_UTF16_UNITS - 1 {
+            break;
+        }
+        out.push(ch);
+        units += len;
+    }
+    let trimmed = out.trim_end_matches(|c: char| c.is_whitespace() || c == '·' || c == ',');
+    format!("{trimmed}…")
+}
+
 pub fn menu_signature(snap: &UiSnapshot) -> String {
     format!(
-        "{:?}|{}|{}|{}|{:?}|{:?}|{}|{}|{}",
+        "{:?}|{}|{}|{}|{:?}|{:?}|{}|{}|{}|{}|{}|{}",
         snap.phase,
         snap.away,
         snap.sit_prompted,
         snap.settings.show_mini_bar,
         snap.settings.theme,
         snap.settings.language,
+        snap.today.date,
         snap.today.rounds,
         snap.today.stand_minutes,
+        snap.shortcut_registered,
+        snap.shortcut_label,
         i18n::status_line_minute_bucket(snap),
     )
 }
@@ -274,7 +359,11 @@ pub fn setup_tray(
     on_menu_action: impl Fn(&AppHandle, &str) + Send + Sync + 'static,
 ) -> tauri::Result<TrayIcon> {
     let menu = build_context_menu(app, snap, false)?;
-    let (title, tooltip) = i18n::tray_title_and_tooltip(snap);
+    let (title, raw_tooltip) = i18n::tray_title_and_tooltip(snap);
+    #[cfg(target_os = "windows")]
+    let tooltip = truncate_win32_tooltip(&raw_tooltip);
+    #[cfg(not(target_os = "windows"))]
+    let tooltip = raw_tooltip;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
@@ -294,6 +383,19 @@ pub fn setup_tray(
             }
         });
 
+    #[cfg(target_os = "windows")]
+    {
+        let taskbar_light = detect_windows_taskbar_light();
+        if let Some(cache) = app.try_state::<std::sync::Mutex<TrayCache>>() {
+            if let Ok(mut guard) = cache.lock() {
+                guard.last_win_taskbar_light = taskbar_light;
+            }
+        }
+        if let Some(icon) = load_tray_icon_for_taskbar(taskbar_light) {
+            builder = builder.icon(icon);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
     if let Some(icon) = load_tray_icon() {
         builder = builder.icon(icon);
     }
@@ -313,8 +415,15 @@ pub fn update_tray(app: &AppHandle, snap: &UiSnapshot) {
         return;
     };
     let cache = app.state::<std::sync::Mutex<TrayCache>>();
-    let (title, tooltip) = i18n::tray_title_and_tooltip(snap);
+    let (title, raw_tooltip) = i18n::tray_title_and_tooltip(snap);
+    #[cfg(target_os = "windows")]
+    let tooltip = truncate_win32_tooltip(&raw_tooltip);
+    #[cfg(not(target_os = "windows"))]
+    let tooltip = raw_tooltip;
     let sig = menu_signature(snap);
+
+    #[cfg(target_os = "windows")]
+    let mut new_win_icon_theme: Option<Option<bool>> = None;
 
     let (need_title, need_tooltip, need_menu) = {
         let mut guard = cache.lock().unwrap();
@@ -330,8 +439,26 @@ pub fn update_tray(app: &AppHandle, snap: &UiSnapshot) {
         if nm {
             guard.last_menu_sig = sig;
         }
+        #[cfg(target_os = "windows")]
+        {
+            guard.theme_poll_counter = guard.theme_poll_counter.wrapping_add(1);
+            if nm || guard.theme_poll_counter % 10 == 0 {
+                let current_light = detect_windows_taskbar_light();
+                if current_light != guard.last_win_taskbar_light {
+                    guard.last_win_taskbar_light = current_light;
+                    new_win_icon_theme = Some(current_light);
+                }
+            }
+        }
         (nt, ntt, nm)
     };
+
+    #[cfg(target_os = "windows")]
+    if let Some(taskbar_light) = new_win_icon_theme {
+        if let Some(icon) = load_tray_icon_for_taskbar(taskbar_light) {
+            let _ = tray.set_icon(Some(icon));
+        }
+    }
 
     if need_title {
         #[cfg(target_os = "macos")]
@@ -344,5 +471,47 @@ pub fn update_tray(app: &AppHandle, snap: &UiSnapshot) {
         if let Ok(menu) = build_context_menu(app, snap, false) {
             let _ = tray.set_menu(Some(menu));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::PersistedStore;
+    use crate::state::AppEngine;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn win32_tooltip_truncation_respects_utf16_127_limit() {
+        let short = "SitReminder · Sitting 12:00\nToday: 1 stand · 10 min";
+        assert_eq!(truncate_win32_tooltip(short), short);
+
+        let long_ascii = "a".repeat(200);
+        let t_ascii = truncate_win32_tooltip(&long_ascii);
+        assert!(t_ascii.encode_utf16().count() <= 127);
+        assert!(t_ascii.ends_with('…'));
+
+        // Emoji uses 2 UTF-16 code units (surrogate pair)
+        let long_emoji = "🐾".repeat(80);
+        let t_emoji = truncate_win32_tooltip(&long_emoji);
+        assert!(t_emoji.encode_utf16().count() <= 127);
+        assert!(t_emoji.ends_with('…'));
+    }
+
+    #[test]
+    fn menu_signature_tracks_date_and_shortcut_changes() {
+        let mut store = PersistedStore::default();
+        store.onboarding_completed = true;
+        let mut engine = AppEngine::new(store, 1000.0);
+
+        let d1 = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 17).unwrap();
+        let sig1 = menu_signature(&engine.snapshot(1000.0, d1));
+        let sig2 = menu_signature(&engine.snapshot(1000.0, d2));
+        assert_ne!(sig1, sig2, "midnight date rollover must invalidate tray menu");
+
+        engine.shortcut_registered = false;
+        let sig3 = menu_signature(&engine.snapshot(1000.0, d2));
+        assert_ne!(sig2, sig3, "shortcut state change must invalidate tray menu");
     }
 }

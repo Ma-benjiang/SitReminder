@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
@@ -21,7 +21,7 @@ import {
   themeOptions,
 } from "../components/FormRows";
 import { useAppState } from "../hooks/useAppState";
-import { getMessages } from "../i18n";
+import { fallbackLanguage, getMessages } from "../i18n";
 import type { Language, SettingsData, ThemeMode } from "../types";
 
 export function OnboardingView({
@@ -32,10 +32,61 @@ export function OnboardingView({
   const snap = useAppState();
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
+  const onboardingCompleted = snap?.onboardingCompleted ?? false;
+  const finish = useCallback(() => {
+    const isRevisit = onboardingCompleted;
+    invoke("complete_onboarding")
+      .then(() => {
+        if (isRevisit) {
+          onBackToMain?.();
+        }
+      })
+      .catch(console.error);
+  }, [onboardingCompleted, onBackToMain]);
+
+  useEffect(() => {
+    if (!snap) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const active = document.activeElement as HTMLElement | null;
+      const isInteractive = Boolean(
+        active &&
+          (active.matches("button, a, input, select, textarea") ||
+            active.closest(
+              '[role="spinbutton"], [role="radiogroup"], [role="switch"]'
+            ))
+      );
+
+      if (e.key === "Enter") {
+        if (isInteractive) return;
+        e.preventDefault();
+        if (step < 3) {
+          setStep((step + 1) as 2 | 3);
+        } else {
+          finish();
+        }
+      } else if (e.key === "ArrowRight") {
+        if (isInteractive) return;
+        if (step < 3) {
+          e.preventDefault();
+          setStep((step + 1) as 2 | 3);
+        }
+      } else if (e.key === "ArrowLeft") {
+        if (isInteractive) return;
+        if (step > 1) {
+          e.preventDefault();
+          setStep((step - 1) as 1 | 2);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [snap, step, finish]);
+
   if (!snap) {
     return (
       <div style={{ padding: 24, color: "var(--ink-subtle)" }}>
-        {getMessages("zh").loadingSettings}
+        {getMessages(fallbackLanguage()).loadingSettings}
       </div>
     );
   }
@@ -50,18 +101,8 @@ export function OnboardingView({
     invoke("update_settings", { settings: next }).catch(console.error);
   };
 
-  const finish = () => {
-    const isRevisit = snap.onboardingCompleted;
-    invoke("complete_onboarding")
-      .then(() => {
-        if (isRevisit) {
-          onBackToMain?.();
-        }
-      })
-      .catch(console.error);
-  };
-
   const isMac = snap.platform === "macos";
+  const isWin = snap.platform === "windows";
 
   return (
     <div
@@ -90,13 +131,10 @@ export function OnboardingView({
             {[1, 2, 3].map((idx) => (
               <span
                 key={idx}
+                className="onboarding-step-bar"
                 style={{
-                  width: 24,
-                  height: 3,
-                  borderRadius: 9999,
                   background:
                     idx <= step ? "var(--primary)" : "var(--hairline-strong)",
-                  transition: "background-color 150ms ease",
                 }}
               />
             ))}
@@ -119,6 +157,8 @@ export function OnboardingView({
 
       {/* Main Step Content */}
       <div
+        key={step}
+        className="panel-enter"
         style={{
           flex: 1,
           padding: "20px 24px 16px",
@@ -351,8 +391,8 @@ export function OnboardingView({
 
             <div className="card" style={{ overflow: "hidden" }}>
               <ToggleRow
-                label={s.showOverlayLabel}
-                description={s.showOverlayDesc}
+                label={isWin ? s.showOverlayLabelWin : s.showOverlayLabel}
+                description={isWin ? s.showOverlayDescWin : s.showOverlayDesc}
                 checked={snap.settings.showOverlay}
                 onChange={(checked) => updateSettings({ showOverlay: checked })}
               />

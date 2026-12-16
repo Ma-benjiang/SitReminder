@@ -56,13 +56,21 @@ pub fn prompt_stand_up_title(lang: Language) -> String {
     }
 }
 
+fn en_stands(count: u32) -> &'static str {
+    if count == 1 {
+        "stand"
+    } else {
+        "stands"
+    }
+}
+
 pub fn prompt_stand_up_body(sit_minutes: u32, lang: Language) -> String {
     match lang {
         Language::Zh => {
-            format!("已连续坐了 {sit_minutes} 分钟，站起来即可开始站立计时。")
+            format!("已连续坐了 {sit_minutes} 分钟，站起来即可开始计时。")
         }
         Language::En => {
-            format!("You have been sitting for {sit_minutes} min. Stand up to start tracking.")
+            format!("Sat for {sit_minutes} min. Stand up to start tracking.")
         }
     }
 }
@@ -90,8 +98,8 @@ pub fn extend_sitting_title(minutes: u32, lang: Language) -> String {
 
 pub fn extend_sitting_body(shortcut: &str, lang: Language) -> String {
     match lang {
-        Language::Zh => format!("到点将再次提醒，随时可按 {shortcut} 开始站立。"),
-        Language::En => format!("We'll remind you again, or press {shortcut} anytime to stand."),
+        Language::Zh => format!("到点再次提醒，随时按 {shortcut} 开始站立。"),
+        Language::En => format!("We'll remind you again, or press {shortcut} to stand."),
     }
 }
 
@@ -104,10 +112,8 @@ pub fn start_standing_title(lang: Language) -> String {
 
 pub fn start_standing_body(shortcut: &str, lang: Language) -> String {
     match lang {
-        Language::Zh => format!("坐下时双击桌宠、右键点击或按 {shortcut} 结束本轮。"),
-        Language::En => {
-            format!("Double-click the desktop pet, right-click it, or press {shortcut} when seated.")
-        }
+        Language::Zh => format!("坐下时双击桌宠或按 {shortcut} 结束本轮。"),
+        Language::En => format!("Double-click the pet or press {shortcut} when seated."),
     }
 }
 
@@ -128,10 +134,10 @@ pub fn prompt_sit_down_toast_title(lang: Language) -> String {
 pub fn prompt_sit_down_body(stood_minutes: u32, next_minutes: u32, shortcut: &str, lang: Language) -> String {
     match lang {
         Language::Zh => format!(
-            "本轮已站 {stood_minutes} 分钟，坐下时双击桌宠或按 {shortcut} 开启下一轮 {next_minutes} 分钟。"
+            "已站 {stood_minutes} 分钟，双击桌宠或按 {shortcut} 开启下一轮。"
         ),
         Language::En => format!(
-            "Stood for {stood_minutes} min. Double-click the desktop pet or press {shortcut} for a {next_minutes}-min round."
+            "Stood {stood_minutes}m. Double-click pet or press {shortcut} for {next_minutes}m round."
         ),
     }
 }
@@ -204,10 +210,8 @@ pub fn stand_cancelled_title(lang: Language) -> String {
 
 pub fn stand_cancelled_body(lang: Language) -> String {
     match lang {
-        Language::Zh => "站立不足 15 秒，不计入统计，已恢复原有就坐计时。".into(),
-        Language::En => {
-            "Under 15s — not counted; restored your previous sitting timer.".into()
-        }
+        Language::Zh => "站立不足 15 秒，不计入统计，已恢复原计时。".into(),
+        Language::En => "Under 15s — not counted; sitting timer restored.".into(),
     }
 }
 
@@ -312,9 +316,10 @@ pub fn tray_title_and_tooltip(snap: &UiSnapshot) -> (String, String) {
             snap.today.stand_minutes
         ),
         Language::En => format!(
-            "SitReminder · {}\nToday: {} stands · {} min",
+            "SitReminder · {}\nToday: {} {} · {} min",
             status_line_compact(snap),
             snap.today.rounds,
+            en_stands(snap.today.rounds),
             snap.today.stand_minutes
         ),
     };
@@ -494,7 +499,7 @@ pub fn menu_strings(snap: &UiSnapshot) -> MenuStrings {
             dnd_30: "免打扰 30 分钟",
             dnd_60: "免打扰 1 小时",
             dnd_120: "免打扰 2 小时",
-            dnd_tomorrow: "今天不再提醒（到明早 8 点）",
+            dnd_tomorrow: "免打扰至早 8 点",
             stat_today: format!(
                 "今日：站立 {} 次 · 共 {} 分钟",
                 snap.today.rounds, snap.today.stand_minutes
@@ -527,10 +532,12 @@ pub fn menu_strings(snap: &UiSnapshot) -> MenuStrings {
             dnd_30: "Quiet for 30 min",
             dnd_60: "Quiet for 1 hour",
             dnd_120: "Quiet for 2 hours",
-            dnd_tomorrow: "Mute until tomorrow 8:00 AM",
+            dnd_tomorrow: "Mute until 8:00 AM",
             stat_today: format!(
-                "Today: {} stands · {} min",
-                snap.today.rounds, snap.today.stand_minutes
+                "Today: {} {} · {} min",
+                snap.today.rounds,
+                en_stands(snap.today.rounds),
+                snap.today.stand_minutes
             ),
             show_minibar: "Show desktop pet",
             theme_menu: "Appearance",
@@ -541,5 +548,52 @@ pub fn menu_strings(snap: &UiSnapshot) -> MenuStrings {
             open_settings: "Preferences…",
             quit: "Quit SitReminder",
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{DailyRecord, PersistedStore};
+    use crate::state::AppEngine;
+    use crate::storage::format_day_key;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn english_pluralization_and_concise_toast_copy() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        let mut store = PersistedStore::default();
+        store.onboarding_completed = true;
+        store.settings.language = Language::En;
+
+        for (rounds, expected) in [(0, "0 stands"), (1, "1 stand"), (2, "2 stands")] {
+            store.days.insert(
+                format_day_key(today),
+                DailyRecord {
+                    rounds,
+                    stand_seconds: 600.0,
+                    ..Default::default()
+                },
+            );
+            let engine = AppEngine::new(store.clone(), 1000.0);
+            let snap = engine.snapshot(1000.0, today);
+            let (_, tooltip) = tray_title_and_tooltip(&snap);
+            let menu = menu_strings(&snap);
+            assert!(
+                tooltip.contains(expected),
+                "tooltip `{tooltip}` missing `{expected}`"
+            );
+            assert!(
+                menu.stat_today.contains(expected),
+                "menu `{}` missing `{expected}`",
+                menu.stat_today
+            );
+        }
+
+        // Verify English toast bodies stay concise for 2-line 356x68 cards
+        assert!(start_standing_body("Ctrl+Alt+S", Language::En).len() <= 72);
+        assert!(prompt_sit_down_body(10, 50, "Ctrl+Alt+S", Language::En).len() <= 85);
+        assert!(stand_cancelled_body(Language::En).len() <= 60);
+        assert!(extend_sitting_body("Ctrl+Alt+S", Language::En).len() <= 72);
     }
 }

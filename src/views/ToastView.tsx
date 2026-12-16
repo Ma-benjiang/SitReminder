@@ -45,14 +45,16 @@ export function ToastView() {
   return (
     <div
       key={toastKey}
+      role="status"
+      aria-live="polite"
       className="banner-enter"
       style={{
         width: "100vw",
         height: "100vh",
-        padding: "10px 14px",
+        padding: "8px 14px",
         background: "var(--glass-surface-bg)",
         border: "1px solid var(--glass-surface-border)",
-        borderRadius: 16,
+        borderRadius: "var(--overlay-radius-toast)",
         boxShadow: "var(--glass-surface-highlight)",
         display: "flex",
         flexDirection: "column",
@@ -63,6 +65,7 @@ export function ToastView() {
     >
       <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
         <span
+          aria-hidden="true"
           style={{
             width: 6.5,
             height: 6.5,
@@ -77,6 +80,7 @@ export function ToastView() {
             fontWeight: 600,
             letterSpacing: "-0.15px",
             color: "var(--ink)",
+            lineHeight: 1.25,
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -86,13 +90,11 @@ export function ToastView() {
         </span>
       </div>
       <div
+        className="toast-body-clamp"
         style={{
           fontSize: 11.5,
           color: "var(--ink-subtle)",
-          lineHeight: 1.35,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
+          lineHeight: 1.32,
           paddingLeft: 13.5,
         }}
       >

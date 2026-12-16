@@ -19,8 +19,15 @@ const initialTheme: ThemeMode =
   rawTheme === "dark" || rawTheme === "light" ? rawTheme : "system";
 
 document.documentElement.classList.add(`view-${view}`);
-if (/Mac/i.test(navigator.platform) || /Mac/i.test(navigator.userAgent)) {
+const platformHint =
+  (navigator as Navigator & { userAgentData?: { platform?: string } })
+    .userAgentData?.platform ??
+  navigator.platform ??
+  navigator.userAgent;
+if (/Mac/i.test(platformHint) || /Mac/i.test(navigator.userAgent)) {
   document.documentElement.classList.add("platform-macos");
+} else if (/Win/i.test(platformHint) || /Win/i.test(navigator.userAgent)) {
+  document.documentElement.classList.add("platform-windows");
 }
 applyTheme(initialTheme);
 

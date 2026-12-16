@@ -11,7 +11,7 @@ import {
 import { SpriteCanvas } from "../components/SpriteCanvas";
 import { useAppState } from "../hooks/useAppState";
 import { usePetSprite } from "../hooks/usePetSprite";
-import { getMessages } from "../i18n";
+import { fallbackLanguage, getMessages } from "../i18n";
 import type { Language, SettingsData, ThemeMode } from "../types";
 import { fileToNormalizedPngBytes } from "../utils/chromaKey";
 
@@ -22,8 +22,9 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
-  const lang = snap?.settings.language ?? "zh";
+  const lang = snap?.settings.language ?? fallbackLanguage();
   const m = getMessages(lang).settings;
+  const isWin = snap?.platform === "windows";
 
   if (!snap) {
     return (
@@ -192,8 +193,8 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
         />
         <Divider />
         <ToggleRow
-          label={m.showOverlayLabel}
-          description={m.showOverlayDesc}
+          label={isWin ? m.showOverlayLabelWin : m.showOverlayLabel}
+          description={isWin ? m.showOverlayDescWin : m.showOverlayDesc}
           checked={snap.settings.showOverlay}
           onChange={(checked) => updateSettings({ showOverlay: checked })}
         />
@@ -296,6 +297,7 @@ export function SettingsView({ embedded = false }: { embedded?: boolean }) {
                       </span>
                     </div>
                     <div
+                      title={m.petSpriteHint}
                       style={{
                         marginTop: 2,
                         fontSize: 11,
