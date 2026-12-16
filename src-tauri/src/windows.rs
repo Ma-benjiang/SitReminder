@@ -17,10 +17,10 @@ pub const PET_PEEK_H: f64 = 104.0;
 pub const SNAP_THRESHOLD: f64 = 22.0;
 pub const UNDOCK_THRESHOLD: f64 = 32.0;
 
-pub const PROMPT_W: f64 = 416.0;
-pub const PROMPT_H: f64 = 176.0;
-pub const TOAST_W: f64 = 352.0;
-pub const TOAST_H: f64 = 76.0;
+pub const PROMPT_W: f64 = 356.0;
+pub const PROMPT_H: f64 = 100.0;
+pub const TOAST_W: f64 = 356.0;
+pub const TOAST_H: f64 = 68.0;
 pub const MAIN_W: f64 = 500.0;
 pub const MAIN_H: f64 = 784.0;
 
@@ -56,8 +56,10 @@ pub struct PetDockRuntime {
 pub struct WindowTracker {
     pub latest_toast: Mutex<Option<ToastPayload>>,
     pub toast_seq: AtomicU64,
+    pub overlays_initialized: AtomicBool,
     pub minibar_ready: AtomicBool,
     pub prompt_visible: AtomicBool,
+    pub pet_suppressed_by_prompt: AtomicBool,
     pub pet_dock: Mutex<PetDockRuntime>,
 }
 
@@ -66,8 +68,10 @@ impl Default for WindowTracker {
         Self {
             latest_toast: Mutex::new(None),
             toast_seq: AtomicU64::new(0),
+            overlays_initialized: AtomicBool::new(false),
             minibar_ready: AtomicBool::new(false),
             prompt_visible: AtomicBool::new(false),
+            pet_suppressed_by_prompt: AtomicBool::new(false),
             pet_dock: Mutex::new(PetDockRuntime::default()),
         }
     }
@@ -205,9 +209,9 @@ pub fn compute_top_right_bounds(
 
 pub fn toast_top_margin(prompt_visible: bool) -> f64 {
     if prompt_visible {
-        176.0
+        122.0
     } else {
-        18.0
+        12.0
     }
 }
 
@@ -491,6 +495,11 @@ fn promote_overlay_window(win: &WebviewWindow, level: isize, order_front: bool) 
                     let msg_order: unsafe extern "C" fn(*mut c_void, *const c_void) =
                         std::mem::transmute(objc_msgSend as *const c_void);
                     msg_order(ns_win, sel_order);
+
+                    let sel_inv = sel_registerName(c"invalidateShadow".as_ptr());
+                    let msg_inv: unsafe extern "C" fn(*mut c_void, *const c_void) =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    msg_inv(ns_win, sel_inv);
                 }
             }
         });
@@ -522,20 +531,179 @@ fn promote_overlay_window(win: &WebviewWindow, level: isize, order_front: bool) 
     }
 }
 
-pub fn init_overlay_windows(app: &AppHandle) {
-    for (label, level) in [
-        ("minibar", OVERLAY_LEVEL_PET),
-        ("prompt", OVERLAY_LEVEL_PROMPT),
-        ("toast", OVERLAY_LEVEL_TOAST),
-    ] {
-        if let Some(w) = app.get_webview_window(label) {
-            let _ = w.set_visible_on_all_workspaces(true);
-            let _ = w.set_always_on_top(true);
-            promote_overlay_window(&w, level, false);
-        }
+fn apply_overlay_theme(win: &WebviewWindow, mode: ThemeMode) {
+    let requested = match mode {
+        ThemeMode::System => None,
+        ThemeMode::Dark => Some(Theme::Dark),
+        ThemeMode::Light => Some(Theme::Light),
+    };
+    let _ = win.set_theme(requested);
+}
+
+fn apply_native_glass(win: &WebviewWindow, radius: f64) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::window::{Effect, EffectState, EffectsBuilder};
+        let _ = win.set_effects(
+            EffectsBuilder::new()
+                .effects([Effect::LiquidGlassRegular, Effect::Popover])
+                .state(EffectState::Active)
+                .radius(radius)
+                .build(),
+        );
+        let win_clone = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use std::ffi::c_void;
+
+            #[link(name = "objc", kind = "dylib")]
+            extern "C" {
+                fn sel_registerName(name: *const std::ffi::c_char) -> *const c_void;
+                fn objc_msgSend();
+            }
+
+            let Ok(ns_win) = win_clone.ns_window() else {
+                return;
+            };
+            if ns_win.is_null() {
+                return;
+            }
+            unsafe {
+                let sel_shadow = sel_registerName(c"setHasShadow:".as_ptr());
+                let msg_shadow: unsafe extern "C" fn(*mut c_void, *const c_void, u8) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                msg_shadow(ns_win, sel_shadow, 1);
+
+                let sel_inv = sel_registerName(c"invalidateShadow".as_ptr());
+                let msg_inv: unsafe extern "C" fn(*mut c_void, *const c_void) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                msg_inv(ns_win, sel_inv);
+            }
+        });
     }
-    if let Some(toast) = app.get_webview_window("toast") {
-        let _ = toast.set_ignore_cursor_events(true);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (win, radius);
+    }
+}
+
+fn show_overlay_non_activating(win: &WebviewWindow, level: isize) {
+    #[cfg(target_os = "macos")]
+    {
+        promote_overlay_window(win, level, true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = win.show();
+        promote_overlay_window(win, level, true);
+    }
+}
+
+pub fn init_overlay_windows(
+    app: &AppHandle,
+    initial_theme: ThemeMode,
+    on_minibar_move: impl Fn(PhysicalPosition<i32>) + Send + Sync + 'static,
+) {
+    let minibar = if let Some(w) = app.get_webview_window("minibar") {
+        Some(w)
+    } else {
+        WebviewWindowBuilder::new(
+            app,
+            "minibar",
+            WebviewUrl::App("index.html?view=minibar".into()),
+        )
+        .title("久坐提醒桌宠")
+        .inner_size(PET_W, PET_H)
+        .visible(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .minimizable(false)
+        .closable(false)
+        .focused(false)
+        .accept_first_mouse(true)
+        .visible_on_all_workspaces(true)
+        .build()
+        .ok()
+    };
+    if let Some(w) = minibar {
+        let _ = w.set_visible_on_all_workspaces(true);
+        let _ = w.set_always_on_top(true);
+        w.on_window_event(move |event| {
+            if let WindowEvent::Moved(pos) = event {
+                on_minibar_move(*pos);
+            }
+        });
+        promote_overlay_window(&w, OVERLAY_LEVEL_PET, false);
+    }
+
+    let prompt = if let Some(w) = app.get_webview_window("prompt") {
+        Some(w)
+    } else {
+        WebviewWindowBuilder::new(
+            app,
+            "prompt",
+            WebviewUrl::App("index.html?view=prompt".into()),
+        )
+        .title("该站起来办公了")
+        .inner_size(PROMPT_W, PROMPT_H)
+        .visible(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .minimizable(false)
+        .closable(false)
+        .focused(false)
+        .accept_first_mouse(true)
+        .visible_on_all_workspaces(true)
+        .build()
+        .ok()
+    };
+    if let Some(w) = prompt {
+        let _ = w.set_visible_on_all_workspaces(true);
+        let _ = w.set_always_on_top(true);
+        promote_overlay_window(&w, OVERLAY_LEVEL_PROMPT, false);
+        apply_overlay_theme(&w, initial_theme);
+        apply_native_glass(&w, 18.0);
+    }
+
+    let toast = if let Some(w) = app.get_webview_window("toast") {
+        Some(w)
+    } else {
+        WebviewWindowBuilder::new(
+            app,
+            "toast",
+            WebviewUrl::App("index.html?view=toast".into()),
+        )
+        .title("提示")
+        .inner_size(TOAST_W, TOAST_H)
+        .visible(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .minimizable(false)
+        .closable(false)
+        .focused(false)
+        .focusable(false)
+        .visible_on_all_workspaces(true)
+        .build()
+        .ok()
+    };
+    if let Some(w) = toast {
+        let _ = w.set_visible_on_all_workspaces(true);
+        let _ = w.set_always_on_top(true);
+        promote_overlay_window(&w, OVERLAY_LEVEL_TOAST, false);
+        apply_overlay_theme(&w, initial_theme);
+        apply_native_glass(&w, 16.0);
+        let _ = w.set_ignore_cursor_events(true);
     }
 }
 
@@ -631,10 +799,16 @@ pub fn sync_minibar_visibility(
 
         tracker.minibar_ready.store(true, Ordering::SeqCst);
         emit_pet_dock_state(app, tracker);
-        let _ = w.show();
-        promote_overlay_window(&w, OVERLAY_LEVEL_PET, true);
+        if tracker.prompt_visible.load(Ordering::SeqCst) {
+            tracker.pet_suppressed_by_prompt.store(true, Ordering::SeqCst);
+            let _ = w.hide();
+        } else {
+            tracker.pet_suppressed_by_prompt.store(false, Ordering::SeqCst);
+            show_overlay_non_activating(&w, OVERLAY_LEVEL_PET);
+        }
     } else {
         tracker.minibar_ready.store(false, Ordering::SeqCst);
+        tracker.pet_suppressed_by_prompt.store(false, Ordering::SeqCst);
         if let Ok(mut dock) = tracker.pet_dock.lock() {
             dock.tucked = false;
             dock.dragging = false;
@@ -646,32 +820,6 @@ pub fn sync_minibar_visibility(
             dock.last_move_at = None;
         }
         let _ = w.hide();
-    }
-}
-
-fn ensure_pet_expanded_for_prompt(app: &AppHandle, tracker: &WindowTracker) {
-    let expand_info = {
-        let mut dock = tracker.pet_dock.lock().unwrap();
-        if dock.tucked && dock.edge != PetDockEdge::None {
-            dock.tucked = false;
-            dock.leave_since = None;
-            dock.collapse_pending_since = None;
-            dock.work_area.map(|wa| (dock.edge, wa, dock.anchor_y))
-        } else {
-            if dock.edge != PetDockEdge::None {
-                dock.leave_since = None;
-                dock.collapse_pending_since = None;
-            }
-            None
-        }
-    };
-    if let Some((edge, wa, anchor_y)) = expand_info {
-        if let Some(mw) = app.get_webview_window("minibar") {
-            let (pos, size) = expanded_bounds_for_edge(edge, wa, anchor_y);
-            set_minibar_bounds_programmatic(&mw, tracker, pos, size, wa.scale);
-            promote_overlay_window(&mw, OVERLAY_LEVEL_PET, true);
-        }
-        emit_pet_dock_state(app, tracker);
     }
 }
 
@@ -817,7 +965,10 @@ pub fn step_pet_dock_watcher(
     tracker: &WindowTracker,
 ) -> PetDockStepResult {
     let mut result = PetDockStepResult::default();
-    if !pet_visible || !tracker.minibar_ready.load(Ordering::SeqCst) {
+    if !pet_visible
+        || !tracker.minibar_ready.load(Ordering::SeqCst)
+        || tracker.prompt_visible.load(Ordering::SeqCst)
+    {
         return result;
     }
     let Some(w) = app.get_webview_window("minibar") else {
@@ -1066,25 +1217,62 @@ pub fn step_pet_dock_watcher(
     result
 }
 
-pub fn show_prompt(app: &AppHandle, pet_visible: bool, tracker: &WindowTracker) {
+pub fn show_prompt(app: &AppHandle, tracker: &WindowTracker) {
     let Some(w) = app.get_webview_window("prompt") else {
         return;
     };
     tracker.prompt_visible.store(true, Ordering::SeqCst);
-    let _ = w.set_visible_on_all_workspaces(true);
-    if pet_visible {
-        ensure_pet_expanded_for_prompt(app, tracker);
+
+    if tracker.minibar_ready.load(Ordering::SeqCst) {
+        if let Some(mw) = app.get_webview_window("minibar") {
+            let pending_peek = {
+                let mut dock = tracker.pet_dock.lock().unwrap();
+                dock.pointer_inside = false;
+                dock.leave_since = None;
+                if dock.tucked
+                    && dock.collapse_pending_since.take().is_some()
+                    && dock.edge != PetDockEdge::None
+                {
+                    dock.work_area.map(|wa| (dock.edge, wa, dock.anchor_y))
+                } else {
+                    None
+                }
+            };
+            if let Some((edge, wa, anchor_y)) = pending_peek {
+                let (p_pos, p_size) = peek_bounds_for_edge(edge, wa, anchor_y);
+                set_minibar_bounds_programmatic(&mw, tracker, p_pos, p_size, wa.scale);
+            }
+            tracker.pet_suppressed_by_prompt.store(true, Ordering::SeqCst);
+            let _ = mw.hide();
+        }
     }
-    position_active_top_right(app, &w, PROMPT_W, PROMPT_H, 6.0, 8.0);
+
+    let _ = w.set_visible_on_all_workspaces(true);
+    position_active_top_right(app, &w, PROMPT_W, PROMPT_H, 16.0, 12.0);
     let _ = app.emit_to("prompt", "prompt-show", ());
-    let _ = w.show();
-    promote_overlay_window(&w, OVERLAY_LEVEL_PROMPT, true);
+    show_overlay_non_activating(&w, OVERLAY_LEVEL_PROMPT);
 }
 
-pub fn hide_prompt(app: &AppHandle, tracker: &WindowTracker) {
+pub fn hide_prompt(app: &AppHandle, restore_pet: bool, tracker: &WindowTracker) {
     tracker.prompt_visible.store(false, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("prompt") {
         let _ = w.hide();
+    }
+
+    let was_suppressed = tracker
+        .pet_suppressed_by_prompt
+        .swap(false, Ordering::SeqCst);
+    if was_suppressed && restore_pet && tracker.minibar_ready.load(Ordering::SeqCst) {
+        {
+            let mut dock = tracker.pet_dock.lock().unwrap();
+            if dock.edge != PetDockEdge::None && !dock.tucked {
+                dock.leave_since = Some(Instant::now());
+            }
+        }
+        if let Some(mw) = app.get_webview_window("minibar") {
+            show_overlay_non_activating(&mw, OVERLAY_LEVEL_PET);
+            emit_pet_dock_state(app, tracker);
+        }
     }
 }
 
@@ -1099,10 +1287,9 @@ pub fn show_toast(app: &AppHandle, payload: ToastPayload, tracker: &WindowTracke
     let _ = w.set_visible_on_all_workspaces(true);
     let _ = w.set_ignore_cursor_events(true);
     let top_margin = toast_top_margin(tracker.prompt_visible.load(Ordering::SeqCst));
-    position_active_top_right(app, &w, TOAST_W, TOAST_H, 18.0, top_margin);
+    position_active_top_right(app, &w, TOAST_W, TOAST_H, 16.0, top_margin);
     let _ = app.emit_to("toast", "toast-show", &payload);
-    let _ = w.show();
-    promote_overlay_window(&w, OVERLAY_LEVEL_TOAST, true);
+    show_overlay_non_activating(&w, OVERLAY_LEVEL_TOAST);
 
     let secs = payload.seconds.max(2);
     let app_handle = app.clone();
@@ -1138,6 +1325,12 @@ pub fn apply_window_theme(win: &WebviewWindow, mode: ThemeMode) {
 pub fn sync_theme(app: &AppHandle, mode: ThemeMode) {
     if let Some(w) = app.get_webview_window("main") {
         apply_window_theme(&w, mode);
+    }
+    if let Some(prompt) = app.get_webview_window("prompt") {
+        apply_overlay_theme(&prompt, mode);
+    }
+    if let Some(toast) = app.get_webview_window("toast") {
+        apply_overlay_theme(&toast, mode);
     }
 }
 
@@ -1269,13 +1462,13 @@ mod tests {
     #[test]
     fn top_right_banner_and_toast_stacking_geometry() {
         let (x, y, w, h) =
-            compute_top_right_bounds(0, 25, 1728, 2.0, PROMPT_W, PROMPT_H, 6.0, 8.0);
-        assert_eq!(w, 832);
-        assert_eq!(h, 352);
-        assert_eq!(x, 1728 - 832 - 12);
-        assert_eq!(y, 25 + 16);
+            compute_top_right_bounds(0, 25, 1728, 2.0, PROMPT_W, PROMPT_H, 16.0, 12.0);
+        assert_eq!(w, 712);
+        assert_eq!(h, 200);
+        assert_eq!(x, 1728 - 712 - 32);
+        assert_eq!(y, 25 + 24);
 
-        assert_eq!(toast_top_margin(false), 18.0);
-        assert_eq!(toast_top_margin(true), 176.0);
+        assert_eq!(toast_top_margin(false), 12.0);
+        assert_eq!(toast_top_margin(true), 122.0);
     }
 }

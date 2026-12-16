@@ -19,6 +19,9 @@ const initialTheme: ThemeMode =
   rawTheme === "dark" || rawTheme === "light" ? rawTheme : "system";
 
 document.documentElement.classList.add(`view-${view}`);
+if (/Mac/i.test(navigator.platform) || /Mac/i.test(navigator.userAgent)) {
+  document.documentElement.classList.add("platform-macos");
+}
 applyTheme(initialTheme);
 
 function RootView() {

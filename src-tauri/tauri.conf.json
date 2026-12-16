@@ -11,54 +11,7 @@
   },
   "app": {
     "macOSPrivateApi": true,
-    "windows": [
-      {
-        "label": "minibar",
-        "title": "久坐提醒桌宠",
-        "url": "index.html?view=minibar",
-        "width": 148,
-        "height": 136,
-        "visible": false,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "focus": false
-      },
-      {
-        "label": "prompt",
-        "title": "该站起来办公了",
-        "url": "index.html?view=prompt",
-        "width": 416,
-        "height": 176,
-        "visible": false,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "focus": false
-      },
-      {
-        "label": "toast",
-        "title": "提示",
-        "url": "index.html?view=toast",
-        "width": 352,
-        "height": 76,
-        "visible": false,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "focus": false,
-        "focusable": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
@@ -12,6 +12,8 @@ export function StandPromptView() {
   const sheet = usePetSprite(snap?.settings.useCustomPet ?? false);
   const [showSeq, setShowSeq] = useState(0);
   const [nudging, setNudging] = useState(false);
+  const [petPatted, setPetPatted] = useState(false);
+  const patTimerRef = useRef<number | null>(null);
 
   const isPreview = snap?.promptPreview ?? false;
   const isSitMode =
@@ -20,10 +22,13 @@ export function StandPromptView() {
   useEffect(() => {
     const unlistenPromise = listen("prompt-show", () => {
       setNudging(false);
+      setPetPatted(false);
       setShowSeq((n) => n + 1);
+      (document.activeElement as HTMLElement | null)?.blur();
     });
     return () => {
       unlistenPromise.then((u) => u());
+      if (patTimerRef.current) window.clearTimeout(patTimerRef.current);
     };
   }, []);
 
@@ -35,7 +40,7 @@ export function StandPromptView() {
       if (resetTimer) window.clearTimeout(resetTimer);
       resetTimer = window.setTimeout(() => {
         setNudging(false);
-      }, 450);
+      }, 480);
     }, 15000);
 
     return () => {
@@ -72,19 +77,27 @@ export function StandPromptView() {
   const overtimeSecs = snap
     ? Math.max(0, snap.workElapsedSecs - snap.workTargetSecs)
     : 0;
-  const badgeText = isPreview
-    ? m.previewBadge
-    : isSitMode
-      ? m.stoodBadge(standClock)
-      : overtimeSecs >= 5
-        ? `${m.satBadge(sitClock)} · +${snap?.overtimeClock ?? "00:00"}`
-        : m.satBadge(sitClock);
 
   const dismiss = () => invoke("dismiss_prompt_card").catch(console.error);
-  const accentColor = isSitMode ? "var(--semantic-success)" : "var(--primary)";
-  const accentHalo = isSitMode
-    ? "var(--banner-halo-success)"
-    : "var(--banner-halo-primary)";
+  const triggerPat = () => {
+    if (patTimerRef.current) window.clearTimeout(patTimerRef.current);
+    setPetPatted(true);
+    patTimerRef.current = window.setTimeout(() => {
+      setPetPatted(false);
+    }, 900);
+  };
+
+  const showPet = snap?.settings.showMiniBar !== false;
+  const subtitle = isPreview
+    ? m.subtitlePreview
+    : isSitMode
+      ? m.sitSubtitle
+      : m.subtitleLive;
+  const metaClock = isSitMode
+    ? standClock
+    : overtimeSecs >= 5
+      ? `${sitClock} +${snap?.overtimeClock ?? "00:00"}`
+      : sitClock;
 
   return (
     <div
@@ -93,230 +106,199 @@ export function StandPromptView() {
       style={{
         width: "100vw",
         height: "100vh",
-        padding: "6px 12px 20px 16px",
-        background: "transparent",
+        padding: "12px 14px",
+        borderRadius: 18,
+        background: "var(--glass-surface-bg)",
+        border: "1px solid var(--glass-surface-border)",
+        boxShadow: "var(--glass-surface-highlight)",
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        overflow: "hidden",
       }}
     >
-      <div
-        className={nudging ? "banner-nudging" : undefined}
-        style={{
-          position: "relative",
-          width: "100%",
-          height: "100%",
-          padding: "13px 14px 11px",
-          background: "var(--overlay-card-bg)",
-          border: "1px solid var(--overlay-border-strong)",
-          borderRadius: "var(--rounded-lg)",
-          boxShadow: `${accentHalo}, var(--banner-shadow), var(--overlay-highlight)`,
-          display: "flex",
-          gap: 12,
-          alignItems: "stretch",
-          overflow: "hidden",
-        }}
-      >
-        {/* Crisp top accent stripe */}
+      {showPet && (
         <div
-          aria-hidden="true"
+          onClick={triggerPat}
+          className={nudging ? "banner-nudging" : undefined}
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 2.5,
-            background: accentColor,
-          }}
-        />
-
-        {/* Left animated desktop pet avatar */}
-        <div
-          style={{
-            width: 66,
-            borderRadius: "var(--rounded-md)",
-            background: "var(--surface-2)",
-            border: "1px solid var(--hairline)",
+            width: 64,
+            height: 64,
+            flexShrink: 0,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            flexShrink: 0,
+            background: "transparent",
+            cursor: "pointer",
           }}
         >
           <SpriteCanvas
             sheet={sheet}
-            row={isSitMode ? 2 : 5}
+            row={petPatted ? 1 : isSitMode ? 2 : 5}
             fps={9}
-            size={60}
+            size={64}
           />
         </div>
+      )}
 
-        {/* Right notification content */}
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+        }}
+      >
         <div
           style={{
-            flex: 1,
-            minWidth: 0,
             display: "flex",
-            flexDirection: "column",
+            alignItems: "center",
             justifyContent: "space-between",
+            gap: 8,
           }}
         >
-          {/* Top eyebrow + timer badge + dismiss */}
+          <div
+            style={{
+              fontSize: 13.5,
+              fontWeight: 600,
+              letterSpacing: "-0.2px",
+              color: "var(--ink)",
+              lineHeight: 1.25,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {isSitMode ? m.sitTitle : m.title}
+          </div>
+
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
+              gap: 6,
+              flexShrink: 0,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {isPreview ? (
               <span
-                className="banner-pulse-dot"
                 style={{
-                  width: 6.5,
-                  height: 6.5,
-                  borderRadius: "9999px",
-                  background: accentColor,
+                  fontSize: 11,
+                  color: "var(--ink-tertiary)",
+                  lineHeight: 1.2,
                 }}
-              />
-              <span className="eyebrow">
-                {isPreview
-                  ? m.eyebrowPreview
-                  : isSitMode
-                    ? m.sitEyebrow
-                    : m.eyebrowLive}
-              </span>
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-              <span className="status-badge tabular">{badgeText}</span>
-              <button
-                type="button"
-                className="icon-btn"
-                title={isPreview ? m.closePreview : m.dismissTooltip}
-                aria-label={isPreview ? m.closePreview : m.dismissTooltip}
-                onClick={dismiss}
-                style={{ width: 22, height: 22 }}
               >
-                <X size={13} strokeWidth={1.8} />
-              </button>
-            </div>
-          </div>
+                {m.previewBadge}
+              </span>
+            ) : (
+              <span
+                className="tabular"
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 500,
+                  color: isSitMode
+                    ? "var(--semantic-success)"
+                    : "var(--ink-subtle)",
+                  lineHeight: 1.2,
+                }}
+              >
+                {metaClock}
+              </span>
+            )}
 
-          {/* Headline & subtitle */}
-          <div>
-            <div
-              style={{
-                fontSize: 15.5,
-                fontWeight: 600,
-                letterSpacing: "-0.2px",
-                color: "var(--ink)",
-                lineHeight: 1.28,
-              }}
+            <button
+              type="button"
+              tabIndex={-1}
+              className="glass-close-btn"
+              title={isPreview ? m.closePreview : m.dismissTooltip}
+              aria-label={isPreview ? m.closePreview : m.dismissTooltip}
+              onClick={dismiss}
             >
-              {isSitMode ? m.sitTitle : m.title}
-            </div>
-            <div
+              <X size={13} strokeWidth={1.9} />
+            </button>
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: 2,
+            fontSize: 12,
+            color: "var(--ink-subtle)",
+            lineHeight: 1.35,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+          title={subtitle}
+        >
+          {subtitle}
+        </div>
+
+        <div
+          style={{
+            marginTop: 9,
+            display: "flex",
+            alignItems: "center",
+            gap: 7,
+          }}
+        >
+          <button
+            type="button"
+            className={isSitMode ? "glass-btn-success" : "glass-btn-primary"}
+            onClick={() =>
+              isPreview
+                ? dismiss()
+                : isSitMode
+                  ? invoke("confirm_sit_down").catch(console.error)
+                  : invoke("start_standing").catch(console.error)
+            }
+          >
+            {isSitMode ? m.sitNow : m.standNow}
+          </button>
+
+          <button
+            type="button"
+            className="glass-btn-secondary"
+            title={
+              !isPreview && !isSitMode
+                ? m.autoDeferHint
+                : isSitMode
+                  ? m.sitAutoHideHint
+                  : undefined
+            }
+            onClick={() =>
+              isPreview
+                ? dismiss()
+                : isSitMode
+                  ? invoke("stand_more", { minutes: 5 }).catch(console.error)
+                  : invoke("extend_sitting", { minutes: 5 }).catch(console.error)
+            }
+          >
+            {isPreview
+              ? m.closePreview
+              : isSitMode
+                ? m.standMoreFive
+                : m.deferFive}
+          </button>
+
+          {!isPreview && !isSitMode && (
+            <button
+              type="button"
+              className="ghost-link"
               style={{
-                marginTop: 2,
-                fontSize: 12,
-                color: "var(--ink-subtle)",
-                lineHeight: 1.38,
+                marginLeft: "auto",
+                fontSize: 11,
+                color: "var(--ink-tertiary)",
                 whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
               }}
-              title={
-                isPreview
-                  ? m.subtitlePreview
-                  : isSitMode
-                    ? m.sitSubtitle
-                    : m.subtitleLive
+              onClick={() =>
+                invoke("suspend_minutes", { minutes: 60 }).catch(console.error)
               }
             >
-              {isPreview
-                ? m.subtitlePreview
-                : isSitMode
-                  ? m.sitSubtitle
-                  : m.subtitleLive}
-            </div>
-          </div>
-
-          {/* Actions + subtle footnote */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ flex: 1, height: 30 }}
-                onClick={() =>
-                  isPreview
-                    ? dismiss()
-                    : isSitMode
-                      ? invoke("confirm_sit_down").catch(console.error)
-                      : invoke("start_standing").catch(console.error)
-                }
-              >
-                {isSitMode ? m.sitNow : m.standNow}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ flex: 1, height: 30 }}
-                onClick={() =>
-                  isPreview
-                    ? dismiss()
-                    : isSitMode
-                      ? invoke("stand_more", { minutes: 5 }).catch(
-                          console.error
-                        )
-                      : invoke("extend_sitting", { minutes: 5 }).catch(
-                          console.error
-                        )
-                }
-              >
-                {isPreview
-                  ? m.closePreview
-                  : isSitMode
-                    ? m.standMoreFive
-                    : m.deferFive}
-              </button>
-            </div>
-
-            <div
-              style={{
-                fontSize: 10.5,
-                color: "var(--ink-tertiary)",
-                lineHeight: 1.2,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {isPreview ? (
-                <span>{m.previewHint}</span>
-              ) : isSitMode ? (
-                <span>{m.sitAutoHideHint}</span>
-              ) : (
-                <>
-                  <span>{m.autoDeferHint}</span>
-                  <span aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    className="ghost-link"
-                    style={{ fontSize: 10.5 }}
-                    onClick={() =>
-                      invoke("suspend_minutes", { minutes: 60 }).catch(
-                        console.error
-                      )
-                    }
-                  >
-                    {m.quietOneHour}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
+              {m.quietOneHour}
+            </button>
+          )}
         </div>
       </div>
     </div>

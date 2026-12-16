@@ -45,26 +45,27 @@ export function ToastView() {
   return (
     <div
       key={toastKey}
-      className="overlay-enter"
+      className="banner-enter"
       style={{
         width: "100vw",
         height: "100vh",
-        padding: "11px 15px",
-        background: "var(--overlay-bg)",
-        border: "1px solid var(--overlay-border)",
-        borderRadius: "var(--rounded-lg)",
-        boxShadow: "var(--overlay-highlight)",
+        padding: "10px 14px",
+        background: "var(--glass-surface-bg)",
+        border: "1px solid var(--glass-surface-border)",
+        borderRadius: 16,
+        boxShadow: "var(--glass-surface-highlight)",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 3,
+        gap: 2,
+        overflow: "hidden",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
         <span
           style={{
-            width: 7,
-            height: 7,
+            width: 6.5,
+            height: 6.5,
             borderRadius: "9999px",
             background: dotColor,
             flexShrink: 0,
@@ -72,9 +73,9 @@ export function ToastView() {
         />
         <span
           style={{
-            fontSize: 13.5,
+            fontSize: 13,
             fontWeight: 600,
-            letterSpacing: "-0.1px",
+            letterSpacing: "-0.15px",
             color: "var(--ink)",
             whiteSpace: "nowrap",
             overflow: "hidden",
@@ -86,14 +87,13 @@ export function ToastView() {
       </div>
       <div
         style={{
-          fontSize: 12,
+          fontSize: 11.5,
           color: "var(--ink-subtle)",
-          lineHeight: 1.38,
-          display: "-webkit-box",
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: "vertical",
+          lineHeight: 1.35,
+          whiteSpace: "nowrap",
           overflow: "hidden",
-          paddingLeft: 14,
+          textOverflow: "ellipsis",
+          paddingLeft: 13.5,
         }}
       >
         {toast.body}

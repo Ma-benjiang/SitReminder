@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::{NotificationExt, PermissionState};
@@ -61,21 +61,24 @@ fn execute_effects(app: &AppHandle, effects: Vec<SideEffect>) {
     let mut need_sync_minibar = false;
     let mut need_sync_theme: Option<ThemeMode> = None;
     let mut need_sync_language: Option<Language> = None;
+    let has_show_prompt = effects.iter().any(|e| matches!(e, SideEffect::ShowPrompt));
 
     for eff in effects {
         match eff {
             SideEffect::PlaySound(kind) => sound::play(kind),
             SideEffect::Beep => sound::beep(),
-            SideEffect::ShowPrompt => {
-                let pet_visible = {
-                    let guard = rt.engine.lock().unwrap();
-                    guard.store.settings.show_mini_bar
-                        && guard.store.onboarding_completed
-                        && !guard.fullscreen_busy
-                };
-                windows::show_prompt(app, pet_visible, &tracker);
+            SideEffect::ShowPrompt => windows::show_prompt(app, &tracker),
+            SideEffect::HidePrompt => {
+                if !has_show_prompt {
+                    let restore_pet = {
+                        let guard = rt.engine.lock().unwrap();
+                        guard.store.settings.show_mini_bar
+                            && guard.store.onboarding_completed
+                            && !guard.fullscreen_busy
+                    };
+                    windows::hide_prompt(app, restore_pet, &tracker);
+                }
             }
-            SideEffect::HidePrompt => windows::hide_prompt(app, &tracker),
             SideEffect::ShowToast(payload) => windows::show_toast(app, payload, &tracker),
             SideEffect::SendNotificationOrToast {
                 notify_title,
@@ -634,11 +637,6 @@ pub fn run() {
             engine.shortcut_registered = shortcut_ok;
 
             let initial_snap = engine.snapshot(now, storage::today_date_local());
-            let show_minibar = engine.store.settings.show_mini_bar;
-            let saved_pos = engine.store.mini_bar_pos;
-            let saved_edge = engine.store.pet_dock_edge;
-            let auto_hide = engine.store.settings.pet_edge_auto_hide;
-            let onboarding_completed = engine.store.onboarding_completed;
 
             app.manage(SharedRuntime {
                 engine: Mutex::new(engine),
@@ -652,44 +650,11 @@ pub fn run() {
             app.manage(Mutex::new(TrayCache::default()));
 
             let handle = app.handle().clone();
-            windows::init_overlay_windows(&handle);
 
             let _tray = tray::setup_tray(&handle, &initial_snap, |app_h, id| {
                 handle_menu_id(app_h, id);
             })?;
             tray::update_tray(&handle, &initial_snap);
-
-            if let Some(minibar) = app.get_webview_window("minibar") {
-                let app_for_move = handle.clone();
-                minibar.on_window_event(move |event| {
-                    if let WindowEvent::Moved(pos) = event {
-                        let tracker = app_for_move.state::<WindowTracker>();
-                        if let Some(new_pos) = windows::handle_pet_moved(*pos, &tracker) {
-                            let rt = app_for_move.state::<SharedRuntime>();
-                            let mut guard = rt.engine.lock().unwrap();
-                            guard.store.mini_bar_pos = Some(new_pos);
-                        }
-                    }
-                });
-            }
-
-            if onboarding_completed {
-                let tracker = app.state::<WindowTracker>();
-                windows::sync_minibar_visibility(
-                    &handle,
-                    show_minibar,
-                    saved_pos,
-                    saved_edge,
-                    auto_hide,
-                    &tracker,
-                );
-
-                if std::env::args().any(|a| a == "--stats") {
-                    open_main(&handle, "stats");
-                }
-            } else {
-                open_main(&handle, "onboarding");
-            }
 
             let dock_handle = handle.clone();
             std::thread::spawn(move || loop {
@@ -705,7 +670,8 @@ pub fn run() {
                         || (guard.phase == Phase::Standing && guard.sit_prompted);
                     let visible = guard.store.settings.show_mini_bar
                         && guard.store.onboarding_completed
-                        && !guard.fullscreen_busy;
+                        && !guard.fullscreen_busy
+                        && !tracker.prompt_visible.load(Ordering::SeqCst);
                     (guard.store.settings.pet_edge_auto_hide, force, visible)
                 };
                 let active_poll = {
@@ -844,8 +810,61 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::ExitRequested { api, .. } = event {
+    app.run(|app_handle, event| match event {
+        RunEvent::Ready => {
+            let tracker = app_handle.state::<WindowTracker>();
+            if tracker.overlays_initialized.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let rt = app_handle.state::<SharedRuntime>();
+            let (
+                onboarding_completed,
+                show_minibar,
+                saved_pos,
+                saved_edge,
+                auto_hide,
+                initial_theme,
+                fullscreen_busy,
+            ) = {
+                let guard = rt.engine.lock().unwrap();
+                (
+                    guard.store.onboarding_completed,
+                    guard.store.settings.show_mini_bar,
+                    guard.store.mini_bar_pos,
+                    guard.store.pet_dock_edge,
+                    guard.store.settings.pet_edge_auto_hide,
+                    guard.store.settings.theme,
+                    guard.fullscreen_busy,
+                )
+            };
+
+            let app_for_move = app_handle.clone();
+            windows::init_overlay_windows(app_handle, initial_theme, move |pos| {
+                let tracker = app_for_move.state::<WindowTracker>();
+                if let Some(new_pos) = windows::handle_pet_moved(pos, &tracker) {
+                    let rt = app_for_move.state::<SharedRuntime>();
+                    let mut guard = rt.engine.lock().unwrap();
+                    guard.store.mini_bar_pos = Some(new_pos);
+                }
+            });
+
+            if onboarding_completed {
+                windows::sync_minibar_visibility(
+                    app_handle,
+                    show_minibar && !fullscreen_busy,
+                    saved_pos,
+                    saved_edge,
+                    auto_hide,
+                    &tracker,
+                );
+                if std::env::args().any(|a| a == "--stats") {
+                    open_main(app_handle, "stats");
+                }
+            } else {
+                open_main(app_handle, "onboarding");
+            }
+        }
+        RunEvent::ExitRequested { api, .. } => {
             let rt = app_handle.state::<SharedRuntime>();
             if !rt.should_quit.load(Ordering::SeqCst) {
                 api.prevent_exit();
@@ -853,5 +872,6 @@ pub fn run() {
                 persist_now(&rt);
             }
         }
+        _ => {}
     });
 }
