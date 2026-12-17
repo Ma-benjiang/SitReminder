@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<version> from tauri.conf.json)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create or reuse draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+            if [[ -z "$TAG" ]]; then
+              TAG="v${VERSION}"
+            fi
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+
+          EXISTING_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1 || true)
+          if [[ -n "$EXISTING_ID" ]]; then
+            echo "Reusing existing release id=${EXISTING_ID} for tag=${TAG}"
+            echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
+            echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RELEASE_BODY=$(cat <<'EOF'
+          ## SitReminder (久坐提醒) — Cross-Platform Posture & Standing Desk Companion
+
+          ### Highlights
+          - **7 Built-in Interactive Desktop Pets** + Custom **8×7 Sprite Sheet** import with live animation/grid preview, validation, and universal AI prompt guide.
+          - **Native Overlays**: macOS Liquid Glass top-right banner (`18px`) + Windows 10/11 DWM rounded bottom-right banner (`8px`), hover-to-pause auto-defer, and fullscreen silencing.
+          - **Smart Idle / Lock / Sleep Detection**: Automatic freeze when away or locked (`IOKit` / `CGSession` on macOS, `GetLastInputInfo` / secure desktop on Windows) and sleep skip (`> 30s`).
+          - **Linear Design System**: Dark / Light / System themes, Chinese & English UI, unified main window with Analytics, Preferences, and 3-step Onboarding.
+
+          ### Downloads & First-Launch Notes
+          - **macOS (Apple Silicon `aarch64`)**: Download the `.dmg` and drag `久坐提醒.app` to Applications. Because this release is unsigned, if macOS blocks the first launch, run:
+            ```bash
+            xattr -cr /Applications/久坐提醒.app
+            ```
+          - **Windows (x64)**: Download `-setup.exe` (NSIS) or `.msi`. If Windows SmartScreen prompts for an unsigned publisher, click **More info → Run anyway**.
+          EOF
+          )
+
+          PAYLOAD=$(python3 -c 'import json, sys; print(json.dumps({
+            "tag_name": sys.argv[1],
+            "target_commitish": sys.argv[2],
+            "name": f"SitReminder {sys.argv[1]}",
+            "body": sys.argv[3],
+            "draft": True,
+            "prerelease": False
+          }))' "$TAG" "${{ github.sha }}" "$RELEASE_BODY")
+
+          CREATED_ID=$(printf '%s' "$PAYLOAD" | gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" --input - --jq '.id')
+          echo "Created draft release id=${CREATED_ID} for tag=${TAG}"
+          echo "release_id=${CREATED_ID}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+
+  build-and-upload:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            rust_target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles dmg
+          - platform: windows-latest
+            rust_target: ""
+            args: --bundles nsis,msi
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.10.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri app & upload release assets
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          tagName: ${{ needs.create-release.outputs.tag_name }}
+          releaseAssetNamePattern: "SitReminder_[version]_[arch][setup][ext]"
+          retryAttempts: 2
+          args: ${{ matrix.args }}
+
+  publish-release:
+    needs: [create-release, build-and-upload]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${{ needs.create-release.outputs.release_id }}" \
+            -F draft=false
+          echo "Published release ${{ needs.create-release.outputs.tag_name }}"

@@ -113,6 +113,54 @@ pub fn is_left_mouse_down() -> bool {
     unsafe { CGEventSourceButtonState(0, 0) != 0 }
 }
 
+#[cfg(target_os = "macos")]
+pub fn is_workstation_locked() -> bool {
+    use std::ffi::{c_char, c_void};
+
+    const UTF8_ENCODING: u32 = 0x0800_0100;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> *const c_void;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            c_str: *const c_char,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFGetTypeID(cf: *const c_void) -> usize;
+        fn CFBooleanGetTypeID() -> usize;
+        fn CFBooleanGetValue(boolean: *const c_void) -> bool;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    unsafe {
+        let dict = CGSessionCopyCurrentDictionary();
+        if dict.is_null() {
+            return false;
+        }
+        let key = CFStringCreateWithCString(
+            std::ptr::null(),
+            c"CGSSessionScreenIsLocked".as_ptr(),
+            UTF8_ENCODING,
+        );
+        let mut locked = false;
+        if !key.is_null() {
+            let val = CFDictionaryGetValue(dict, key);
+            if !val.is_null() && CFGetTypeID(val) == CFBooleanGetTypeID() {
+                locked = CFBooleanGetValue(val);
+            }
+            CFRelease(key);
+        }
+        CFRelease(dict);
+        locked
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub fn seconds_since_last_input() -> f64 {
     use std::mem::size_of;
@@ -180,7 +228,7 @@ pub fn is_left_mouse_down() -> bool {
     unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn is_workstation_locked() -> bool {
     false
 }
@@ -205,5 +253,10 @@ mod tests {
         assert!(reading.is_some());
         let val = reading.unwrap();
         assert!(val.is_finite() && val >= 0.0);
+    }
+
+    #[test]
+    fn macos_lock_screen_check_runs_safely() {
+        let _ = is_workstation_locked();
     }
 }

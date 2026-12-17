@@ -4,11 +4,12 @@ import { listen } from "@tauri-apps/api/event";
 import type { ThemeMode, UiSnapshot } from "../types";
 import { applyTheme } from "../utils/theme";
 
-export function useAppState(): UiSnapshot | null {
+export function useAppState(providedSnap?: UiSnapshot | null): UiSnapshot | null {
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
   const themeRef = useRef<ThemeMode>("system");
 
   useEffect(() => {
+    if (providedSnap !== undefined) return;
     let active = true;
 
     const applySnapshot = (next: UiSnapshot) => {
@@ -58,7 +59,7 @@ export function useAppState(): UiSnapshot | null {
       mediaQuery.removeEventListener("change", onSystemThemeChange);
       unlistenPromise.then((unlisten) => unlisten());
     };
-  }, []);
+  }, [providedSnap !== undefined]);
 
-  return snap;
+  return providedSnap !== undefined ? providedSnap : snap;
 }

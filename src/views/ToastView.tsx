@@ -51,7 +51,7 @@ export function ToastView() {
       style={{
         width: "100vw",
         height: "100vh",
-        padding: "8px 14px",
+        padding: "10px 14px",
         background: "var(--glass-surface-bg)",
         border: "1px solid var(--glass-surface-border)",
         borderRadius: "var(--overlay-radius-toast)",
@@ -59,7 +59,7 @@ export function ToastView() {
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 2,
+        gap: 3,
         overflow: "hidden",
       }}
     >

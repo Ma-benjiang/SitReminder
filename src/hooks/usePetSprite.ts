@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import defaultPetUrl from "../assets/default-pet-sprite.png";
 import { processSpriteSheet } from "../utils/chromaKey";
+import { getPetPreset } from "../utils/petPresets";
+
+const builtInSheetCache = new Map<string, HTMLCanvasElement>();
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -13,8 +15,16 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-export function usePetSprite(useCustomPet: boolean): HTMLCanvasElement | null {
-  const [sheet, setSheet] = useState<HTMLCanvasElement | null>(null);
+export function usePetSprite(
+  petPreset: string,
+  useCustomPet: boolean
+): HTMLCanvasElement | null {
+  const [sheet, setSheet] = useState<HTMLCanvasElement | null>(() => {
+    if (!useCustomPet) {
+      return builtInSheetCache.get(getPetPreset(petPreset).id) ?? null;
+    }
+    return null;
+  });
   const [reloadSeq, setReloadSeq] = useState(0);
 
   useEffect(() => {
@@ -28,33 +38,45 @@ export function usePetSprite(useCustomPet: boolean): HTMLCanvasElement | null {
 
   useEffect(() => {
     let cancelled = false;
-    let blobUrl: string | null = null;
 
     async function load() {
       if (useCustomPet) {
         try {
-          const bytes = await invoke<number[] | null>("get_custom_pet_sprite");
-          if (bytes && bytes.length > 0 && !cancelled) {
-            const blob = new Blob([new Uint8Array(bytes)], { type: "image/png" });
-            blobUrl = URL.createObjectURL(blob);
-            const img = await loadImage(blobUrl);
-            if (!cancelled) {
-              setSheet(processSpriteSheet(img));
-              return;
+          const buf = await invoke<ArrayBuffer>("get_custom_pet_sprite");
+          if (buf && buf.byteLength > 0 && !cancelled) {
+            const blob = new Blob([buf], { type: "image/png" });
+            const blobUrl = URL.createObjectURL(blob);
+            try {
+              const img = await loadImage(blobUrl);
+              if (!cancelled) {
+                setSheet(processSpriteSheet(img));
+                return;
+              }
+            } finally {
+              URL.revokeObjectURL(blobUrl);
             }
           }
         } catch (err) {
-          console.warn("Custom pet sprite fallback to default:", err);
+          console.warn("Custom pet sprite fallback to built-in preset:", err);
         }
       }
 
+      const preset = getPetPreset(petPreset);
+      const cached = builtInSheetCache.get(preset.id);
+      if (cached) {
+        if (!cancelled) setSheet(cached);
+        return;
+      }
+
       try {
-        const img = await loadImage(defaultPetUrl);
+        const img = await loadImage(preset.url);
+        const processed = processSpriteSheet(img);
+        builtInSheetCache.set(preset.id, processed);
         if (!cancelled) {
-          setSheet(processSpriteSheet(img));
+          setSheet(processed);
         }
       } catch (err) {
-        console.error("Failed to load default pet sprite:", err);
+        console.error("Failed to load built-in pet sprite:", err);
       }
     }
 
@@ -62,11 +84,8 @@ export function usePetSprite(useCustomPet: boolean): HTMLCanvasElement | null {
 
     return () => {
       cancelled = true;
-      if (blobUrl) {
-        URL.revokeObjectURL(blobUrl);
-      }
     };
-  }, [useCustomPet, reloadSeq]);
+  }, [petPreset, useCustomPet, reloadSeq]);
 
   return sheet;
 }

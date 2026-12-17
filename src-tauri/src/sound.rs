@@ -123,7 +123,7 @@ fn play_cached_wav(name: &str, bytes: &'static Vec<u8>) {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn();
+            .status();
     });
 }
 

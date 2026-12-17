@@ -90,7 +90,7 @@ export function MainWindowView() {
   };
 
   if (tab === "onboarding") {
-    return <OnboardingView onBackToMain={() => setTab(returnTab)} />;
+    return <OnboardingView snap={snap} onBackToMain={() => setTab(returnTab)} />;
   }
 
   const lang = snap?.settings.language ?? fallbackLanguage();
@@ -105,42 +105,18 @@ export function MainWindowView() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: "var(--canvas)",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      {/* Top Linear segmented navigation bar */}
-      <div
-        style={{
-          height: 44,
-          padding: "0 20px",
-          borderBottom: "1px solid var(--hairline)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          background: "var(--canvas)",
-          flexShrink: 0,
-        }}
-      >
+    <div className="app-shell">
+      {/* Sticky Top Linear segmented navigation bar */}
+      <div className="app-topbar">
         <div
           role="tablist"
           aria-label={m.tablistAria}
           onKeyDown={handleTabListKeyDown}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 2,
-            padding: 2,
-            borderRadius: "var(--rounded-md)",
-            background: "var(--surface-2)",
-            border: "1px solid var(--hairline)",
-          }}
+          className="segmented-control"
         >
           <TabBtn
+            id="tab-stats"
+            controls="panel-stats"
             buttonRef={statsTabRef}
             active={tab === "stats"}
             onClick={() => selectMainTab("stats")}
@@ -153,6 +129,8 @@ export function MainWindowView() {
             label={m.stats}
           />
           <TabBtn
+            id="tab-settings"
+            controls="panel-settings"
             buttonRef={settingsTabRef}
             active={tab === "settings"}
             onClick={() => selectMainTab("settings")}
@@ -180,21 +158,35 @@ export function MainWindowView() {
         </button>
       </div>
 
-      {/* Tab panel */}
-      <div key={tab} role="tabpanel" className="panel-enter" style={{ flex: 1 }}>
-        {tab === "stats" ? <StatsView embedded /> : <SettingsView embedded />}
+      {/* Scrollable Tab panel */}
+      <div
+        key={tab}
+        id={`panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`tab-${tab}`}
+        className="app-scroll panel-enter"
+      >
+        {tab === "stats" ? (
+          <StatsView embedded snap={snap} />
+        ) : (
+          <SettingsView embedded snap={snap} />
+        )}
       </div>
     </div>
   );
 }
 
 function TabBtn({
+  id,
+  controls,
   buttonRef,
   active,
   onClick,
   icon,
   label,
 }: {
+  id: string;
+  controls: string;
   buttonRef?: React.Ref<HTMLButtonElement>;
   active: boolean;
   onClick: () => void;
@@ -203,10 +195,12 @@ function TabBtn({
 }) {
   return (
     <button
+      id={id}
       ref={buttonRef}
       type="button"
       role="tab"
       aria-selected={active}
+      aria-controls={controls}
       tabIndex={active ? 0 : -1}
       className={`segment-btn${active ? " is-active" : ""}`}
       onClick={onClick}

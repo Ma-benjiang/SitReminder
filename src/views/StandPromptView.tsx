@@ -9,8 +9,12 @@ import { fallbackLanguage, getMessages } from "../i18n";
 
 export function StandPromptView() {
   const snap = useAppState();
-  const sheet = usePetSprite(snap?.settings.useCustomPet ?? false);
+  const sheet = usePetSprite(
+    snap?.settings.petPreset ?? "default",
+    snap?.settings.useCustomPet ?? false
+  );
   const [showSeq, setShowSeq] = useState(0);
+  const [visible, setVisible] = useState(false);
   const [nudging, setNudging] = useState(false);
   const [petPatted, setPetPatted] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -33,7 +37,8 @@ export function StandPromptView() {
   }, []);
 
   useEffect(() => {
-    const unlistenPromise = listen("prompt-show", () => {
+    const unlistenShow = listen("prompt-show", () => {
+      setVisible(true);
       setNudging(false);
       setPetPatted(false);
       patBoxRef.current?.classList.remove("pet-pat-bounce");
@@ -42,8 +47,17 @@ export function StandPromptView() {
       setShowSeq((n) => n + 1);
       (document.activeElement as HTMLElement | null)?.blur();
     });
+    const unlistenHide = listen("prompt-hide", () => {
+      setVisible(false);
+      setNudging(false);
+      if (hoveredRef.current) {
+        hoveredRef.current = false;
+        setHovered(false);
+      }
+    });
     return () => {
-      unlistenPromise.then((u) => u());
+      unlistenShow.then((u) => u());
+      unlistenHide.then((u) => u());
       if (patTimerRef.current) window.clearTimeout(patTimerRef.current);
       if (hoveredRef.current) {
         hoveredRef.current = false;
@@ -52,9 +66,20 @@ export function StandPromptView() {
     };
   }, []);
 
-  // Periodic gentle pet nudge every 15s (paused in preview or while pointer hovers)
   useEffect(() => {
-    if (isPreview || hovered) {
+    if (
+      snap &&
+      !snap.promptPreview &&
+      snap.phase !== "prompted" &&
+      !(snap.phase === "standing" && snap.sitPrompted)
+    ) {
+      setVisible(false);
+    }
+  }, [snap]);
+
+  // Periodic gentle pet nudge every 15s (paused when hidden, in preview, or while hovered)
+  useEffect(() => {
+    if (!visible || isPreview || hovered) {
       setNudging(false);
       return;
     }
@@ -71,7 +96,7 @@ export function StandPromptView() {
       window.clearInterval(interval);
       if (resetTimer) window.clearTimeout(resetTimer);
     };
-  }, [isPreview, hovered, showSeq]);
+  }, [visible, isPreview, hovered, showSeq]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -162,7 +187,7 @@ export function StandPromptView() {
         position: "relative",
         width: "100vw",
         height: "100vh",
-        padding: "12px 14px",
+        padding: showPet ? "12px 14px" : "12px 16px",
         borderRadius: "var(--overlay-radius-prompt)",
         background: "var(--glass-surface-bg)",
         border: "1px solid var(--glass-surface-border)",
@@ -206,6 +231,7 @@ export function StandPromptView() {
               row={petPatted ? 1 : isSitMode ? 2 : 5}
               fps={9}
               size={64}
+              paused={!visible}
             />
           </div>
         </div>
@@ -346,24 +372,31 @@ export function StandPromptView() {
             }
           >
             {isPreview
-              ? m.closePreview
+              ? isSitMode
+                ? m.standMoreFive
+                : m.deferFive
               : isSitMode
                 ? m.standMoreFive
                 : m.deferFive}
           </button>
 
-          {!isPreview && !isSitMode && (
+          {!isSitMode && (
             <button
               type="button"
               className="ghost-link"
               style={{
                 marginLeft: "auto",
                 fontSize: 11,
-                color: "var(--ink-tertiary)",
+                color: "var(--ink-subtle)",
+                padding: "2px 4px",
                 whiteSpace: "nowrap",
               }}
               onClick={() =>
-                invoke("suspend_minutes", { minutes: 60 }).catch(console.error)
+                isPreview
+                  ? dismiss()
+                  : invoke("suspend_minutes", { minutes: 60 }).catch(
+                      console.error
+                    )
               }
             >
               {m.quietOneHour}
@@ -377,8 +410,8 @@ export function StandPromptView() {
           aria-hidden="true"
           style={{
             position: "absolute",
-            left: 18,
-            right: 18,
+            left: "var(--overlay-radius-prompt)",
+            right: "var(--overlay-radius-prompt)",
             bottom: 0,
             height: 1.5,
             borderRadius: "var(--rounded-pill)",

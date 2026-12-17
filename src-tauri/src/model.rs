@@ -46,6 +46,10 @@ pub struct PetDockStatePayload {
     pub dragging: bool,
 }
 
+fn default_pet_preset() -> String {
+    "default".into()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(default)]
@@ -58,6 +62,8 @@ pub struct SettingsData {
     pub play_sound: bool,
     pub show_mini_bar: bool,
     pub pet_edge_auto_hide: bool,
+    #[serde(default = "default_pet_preset")]
+    pub pet_preset: String,
     pub use_custom_pet: bool,
     pub use_notification: bool,
     pub theme: ThemeMode,
@@ -75,6 +81,7 @@ impl Default for SettingsData {
             play_sound: true,
             show_mini_bar: true,
             pet_edge_auto_hide: true,
+            pet_preset: default_pet_preset(),
             use_custom_pet: false,
             use_notification: true,
             theme: ThemeMode::System,
@@ -95,11 +102,13 @@ pub struct DailyRecord {
     pub last_stand_ts: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MiniBarPosition {
     pub x: i32,
     pub y: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

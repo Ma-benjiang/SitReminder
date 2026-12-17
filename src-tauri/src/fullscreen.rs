@@ -161,6 +161,8 @@ mod mac {
                 | "壁纸"
                 | "Spotlight"
                 | "聚焦"
+                | "loginwindow"
+                | "ScreenSaverEngine"
                 | "久坐提醒"
                 | "sit-reminder"
         )
@@ -173,6 +175,53 @@ mod mac {
             && cx <= display.origin.x + display.size.width
             && cy >= display.origin.y
             && cy <= display.origin.y + display.size.height
+    }
+
+    fn is_display_fullscreen(d: CGRect, windows: &[(i64, CGRect, String)]) -> bool {
+        let has_menubar = windows.iter().any(|(layer, wb, _)| {
+            if *layer != 24 {
+                return false;
+            }
+            let overlaps_x =
+                wb.origin.x < d.origin.x + d.size.width && (wb.origin.x + wb.size.width) > d.origin.x;
+            let near_top_y = (wb.origin.y - d.origin.y).abs() <= 4.0;
+            let is_strip = wb.size.height > 0.0 && wb.size.height <= 64.0;
+            overlaps_x && near_top_y && is_strip
+        });
+
+        let has_dock = windows.iter().any(|(layer, wb, owner)| {
+            *layer == 20
+                && matches!(owner.as_str(), "Dock" | "程序坞")
+                && wb.size.width >= 20.0
+                && wb.size.height >= 20.0
+                && center_inside(*wb, d)
+        });
+
+        for (layer, rect, owner) in windows {
+            if *layer < 0 || matches!(*layer, 20 | 21 | 24 | 25) || is_ignored_owner(owner) {
+                continue;
+            }
+            if !center_inside(*rect, d) {
+                continue;
+            }
+            if *layer >= 26
+                && rect.size.width >= d.size.width - 4.0
+                && rect.size.height >= d.size.height - 4.0
+            {
+                return true;
+            }
+            if *layer == 0 && !has_menubar && !has_dock {
+                let covers_width =
+                    rect.size.width >= d.size.width - 2.0 && (rect.origin.x - d.origin.x).abs() <= 2.0;
+                let top_offset = rect.origin.y - d.origin.y;
+                let bottom_gap =
+                    ((rect.origin.y + rect.size.height) - (d.origin.y + d.size.height)).abs();
+                if covers_width && (-2.0..=40.0).contains(&top_offset) && bottom_gap <= 2.0 {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn is_fullscreen_busy() -> bool {
@@ -221,41 +270,55 @@ mod mac {
         }
 
         for &d in &displays {
-            let has_menubar = windows.iter().any(|(layer, wb, _)| {
-                if *layer != 24 {
-                    return false;
-                }
-                let overlaps_x = wb.origin.x < d.origin.x + d.size.width
-                    && (wb.origin.x + wb.size.width) > d.origin.x;
-                let near_top_y = (wb.origin.y - d.origin.y).abs() <= 4.0;
-                let is_strip = wb.size.height > 0.0 && wb.size.height <= 64.0;
-                overlaps_x && near_top_y && is_strip
-            });
-
-            for (layer, rect, owner) in &windows {
-                if *layer < 0 || matches!(*layer, 21 | 24 | 25) || is_ignored_owner(owner) {
-                    continue;
-                }
-                if !center_inside(*rect, d) {
-                    continue;
-                }
-                if *layer >= 26
-                    && rect.size.width >= d.size.width - 4.0
-                    && rect.size.height >= d.size.height - 4.0
-                {
-                    return true;
-                }
-                if *layer == 0
-                    && !has_menubar
-                    && rect.size.width >= d.size.width - 4.0
-                    && rect.size.height >= d.size.height - 44.0
-                {
-                    return true;
-                }
+            if is_display_fullscreen(d, &windows) {
+                return true;
             }
         }
 
         false
+    }
+
+    #[cfg(test)]
+    pub(super) mod mac_tests {
+        use super::*;
+
+        fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
+            CGRect {
+                origin: CGPoint { x, y },
+                size: CGSize {
+                    width: w,
+                    height: h,
+                },
+            }
+        }
+
+        #[test]
+        fn fullscreen_ignores_autohide_menubar_maximized_windows() {
+            let d = rect(0.0, 0.0, 1440.0, 900.0);
+
+            // Auto-hide menu bar + visible Dock + zoomed VS Code window -> NOT fullscreen
+            let with_dock = vec![
+                (20, rect(220.0, 830.0, 1000.0, 70.0), "Dock".into()),
+                (0, rect(0.0, 0.0, 1440.0, 830.0), "Code".into()),
+            ];
+            assert!(!is_display_fullscreen(d, &with_dock));
+
+            // Auto-hide menu bar + hidden Dock + non-fullscreen zoomed window leaving bottom gap -> NOT fullscreen
+            let zoomed_gap = vec![(0, rect(0.0, 0.0, 1440.0, 876.0), "Safari".into())];
+            assert!(!is_display_fullscreen(d, &zoomed_gap));
+
+            // True fullscreen Space (even with 34px notch top offset, flush to bottom) -> fullscreen
+            let true_fs = vec![(0, rect(0.0, 34.0, 1440.0, 866.0), "Safari".into())];
+            assert!(is_display_fullscreen(d, &true_fs));
+
+            // loginwindow lock shield -> NOT fullscreen
+            let lock_shield = vec![(1000, d, "loginwindow".into())];
+            assert!(!is_display_fullscreen(d, &lock_shield));
+
+            // Keynote presentation overlay -> fullscreen
+            let keynote = vec![(27, d, "Keynote".into())];
+            assert!(is_display_fullscreen(d, &keynote));
+        }
     }
 }
 

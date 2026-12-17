@@ -1,9 +1,15 @@
 use crate::model::{Language, Phase, UiSnapshot};
 
-pub fn window_title(_label: &str, lang: Language) -> &'static str {
-    match lang {
-        Language::Zh => "久坐提醒",
-        Language::En => "SitReminder",
+pub fn window_title(label: &str, lang: Language) -> &'static str {
+    match (label, lang) {
+        ("minibar", Language::Zh) => "久坐提醒 · 桌宠",
+        ("minibar", Language::En) => "SitReminder · Desktop Pet",
+        ("prompt", Language::Zh) => "站立提醒",
+        ("prompt", Language::En) => "Stand Reminder",
+        ("toast", Language::Zh) => "轻提示",
+        ("toast", Language::En) => "Notification",
+        (_, Language::Zh) => "久坐提醒",
+        (_, Language::En) => "SitReminder",
     }
 }
 
@@ -96,10 +102,12 @@ pub fn extend_sitting_title(minutes: u32, lang: Language) -> String {
     }
 }
 
-pub fn extend_sitting_body(shortcut: &str, lang: Language) -> String {
-    match lang {
-        Language::Zh => format!("到点再次提醒，随时按 {shortcut} 开始站立。"),
-        Language::En => format!("We'll remind you again, or press {shortcut} to stand."),
+pub fn extend_sitting_body(shortcut: &str, shortcut_ok: bool, lang: Language) -> String {
+    match (shortcut_ok, lang) {
+        (true, Language::Zh) => format!("到点再次提醒，随时按 {shortcut} 开始站立。"),
+        (false, Language::Zh) => "到点将再次提醒，也可通过托盘菜单开始站立。".into(),
+        (true, Language::En) => format!("We'll remind you again, or press {shortcut} to stand."),
+        (false, Language::En) => "We'll remind you again, or use the tray menu to stand.".into(),
     }
 }
 
@@ -110,10 +118,21 @@ pub fn start_standing_title(lang: Language) -> String {
     }
 }
 
-pub fn start_standing_body(shortcut: &str, lang: Language) -> String {
-    match lang {
-        Language::Zh => format!("坐下时双击桌宠或按 {shortcut} 结束本轮。"),
-        Language::En => format!("Double-click the pet or press {shortcut} when seated."),
+pub fn start_standing_body(
+    shortcut: &str,
+    show_pet: bool,
+    shortcut_ok: bool,
+    lang: Language,
+) -> String {
+    match (show_pet, shortcut_ok, lang) {
+        (true, true, Language::Zh) => format!("坐下时双击桌宠或按 {shortcut} 结束本轮。"),
+        (true, false, Language::Zh) => "坐下时双击桌宠或打开托盘菜单结束本轮。".into(),
+        (false, true, Language::Zh) => format!("坐下时按 {shortcut} 或打开托盘菜单结束本轮。"),
+        (false, false, Language::Zh) => "坐下时打开托盘菜单确认坐下，开启下一轮。".into(),
+        (true, true, Language::En) => format!("Double-click the pet or press {shortcut} when seated."),
+        (true, false, Language::En) => "Double-click the pet or use the tray menu when seated.".into(),
+        (false, true, Language::En) => format!("Press {shortcut} or use the tray menu when seated."),
+        (false, false, Language::En) => "Use the tray menu to confirm when you sit back down.".into(),
     }
 }
 
@@ -131,14 +150,38 @@ pub fn prompt_sit_down_toast_title(lang: Language) -> String {
     }
 }
 
-pub fn prompt_sit_down_body(stood_minutes: u32, next_minutes: u32, shortcut: &str, lang: Language) -> String {
-    match lang {
-        Language::Zh => format!(
-            "已站 {stood_minutes} 分钟，双击桌宠或按 {shortcut} 开启下一轮。"
-        ),
-        Language::En => format!(
-            "Stood {stood_minutes}m. Double-click pet or press {shortcut} for {next_minutes}m round."
-        ),
+pub fn prompt_sit_down_body(
+    stood_minutes: u32,
+    shortcut: &str,
+    show_pet: bool,
+    shortcut_ok: bool,
+    lang: Language,
+) -> String {
+    match (show_pet, shortcut_ok, lang) {
+        (true, true, Language::Zh) => {
+            format!("已站 {stood_minutes} 分钟，双击桌宠或按 {shortcut} 开启下一轮。")
+        }
+        (true, false, Language::Zh) => {
+            format!("已站 {stood_minutes} 分钟，双击桌宠或打开托盘菜单开启下一轮。")
+        }
+        (false, true, Language::Zh) => {
+            format!("已站 {stood_minutes} 分钟，按 {shortcut} 或从托盘开启下一轮。")
+        }
+        (false, false, Language::Zh) => {
+            format!("已站 {stood_minutes} 分钟，打开托盘菜单确认坐下开启下一轮。")
+        }
+        (true, true, Language::En) => {
+            format!("Stood {stood_minutes}m. Double-click pet or press {shortcut} for the next round.")
+        }
+        (true, false, Language::En) => {
+            format!("Stood {stood_minutes}m. Double-click pet or use tray menu for the next round.")
+        }
+        (false, true, Language::En) => {
+            format!("Stood {stood_minutes}m. Press {shortcut} or use tray menu for the next round.")
+        }
+        (false, false, Language::En) => {
+            format!("Stood {stood_minutes}m. Use the tray menu to start the next round.")
+        }
     }
 }
 
@@ -311,13 +354,13 @@ pub fn tray_title_and_tooltip(snap: &UiSnapshot) -> (String, String) {
     let tooltip = match lang {
         Language::Zh => format!(
             "久坐提醒 · {}\n今日：站立 {} 次 · 共 {} 分钟",
-            status_line_compact(snap),
+            status_line_minute_bucket(snap),
             snap.today.rounds,
             snap.today.stand_minutes
         ),
         Language::En => format!(
             "SitReminder · {}\nToday: {} {} · {} min",
-            status_line_compact(snap),
+            status_line_minute_bucket(snap),
             snap.today.rounds,
             en_stands(snap.today.rounds),
             snap.today.stand_minutes
@@ -435,12 +478,34 @@ pub fn status_line_minute_bucket(snap: &UiSnapshot) -> String {
             }
         }
         (Phase::Suspended, Language::Zh) => {
-            let rem_m = (snap.suspend_remaining_secs / 60.0).ceil() as u32;
-            format!("免打扰中 · 约 {rem_m} 分钟后自动恢复")
+            let rem_m = (snap.suspend_remaining_secs / 60.0).ceil().max(1.0) as u64;
+            let text = if rem_m >= 60 {
+                let h = rem_m / 60;
+                let m = rem_m % 60;
+                if m > 0 {
+                    format!("{h} 小时 {m} 分")
+                } else {
+                    format!("{h} 小时")
+                }
+            } else {
+                format!("{rem_m} 分钟")
+            };
+            format!("免打扰中 · 约 {text}后自动恢复")
         }
         (Phase::Suspended, Language::En) => {
-            let rem_m = (snap.suspend_remaining_secs / 60.0).ceil() as u32;
-            format!("Do Not Disturb · resumes in ~{rem_m}m")
+            let rem_m = (snap.suspend_remaining_secs / 60.0).ceil().max(1.0) as u64;
+            let text = if rem_m >= 60 {
+                let h = rem_m / 60;
+                let m = rem_m % 60;
+                if m > 0 {
+                    format!("{h}h {m}m")
+                } else {
+                    format!("{h}h")
+                }
+            } else {
+                format!("{rem_m}m")
+            };
+            format!("Do Not Disturb · resumes in ~{text}")
         }
     }
 }
@@ -590,10 +655,21 @@ mod tests {
             );
         }
 
-        // Verify English toast bodies stay concise for 2-line 356x68 cards
-        assert!(start_standing_body("Ctrl+Alt+S", Language::En).len() <= 72);
-        assert!(prompt_sit_down_body(10, 50, "Ctrl+Alt+S", Language::En).len() <= 85);
+        // Verify English toast bodies stay concise for 2-line 356x74 cards
+        assert!(start_standing_body("Ctrl+Alt+S", true, true, Language::En).len() <= 72);
+        assert!(prompt_sit_down_body(10, "Ctrl+Alt+S", true, true, Language::En).len() <= 85);
         assert!(stand_cancelled_body(Language::En).len() <= 60);
-        assert!(extend_sitting_body("Ctrl+Alt+S", Language::En).len() <= 72);
+        assert!(extend_sitting_body("Ctrl+Alt+S", true, Language::En).len() <= 72);
+
+        // Conditional hints omit pet / shortcut when disabled or unregistered
+        let no_pet_no_sc = start_standing_body("Ctrl+Alt+S", false, false, Language::En);
+        assert!(!no_pet_no_sc.contains("pet") && !no_pet_no_sc.contains("Ctrl+Alt+S"));
+
+        // Long mute formats in hours cleanly in minute-bucket status line
+        let mut engine_dnd = AppEngine::new(store, 1000.0);
+        engine_dnd.suspend(840.0, 1000.0, today);
+        let dnd_snap = engine_dnd.snapshot(1000.0, today);
+        let bucket = status_line_minute_bucket(&dnd_snap);
+        assert!(bucket.contains("14h"), "expected ~14h in `{bucket}`");
     }
 }

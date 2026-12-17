@@ -1,14 +1,12 @@
 use crate::i18n;
 use crate::model::{Language, MiniBarPosition, PetDockEdge, PetDockStatePayload, ThemeMode, ToastPayload};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::window::Color;
-#[cfg(target_os = "macos")]
-use tauri::{LogicalPosition, LogicalSize};
 use tauri::{
-    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, Position, Size, Theme,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, Theme, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 pub const PET_W: f64 = 148.0;
@@ -21,9 +19,13 @@ pub const UNDOCK_THRESHOLD: f64 = 32.0;
 pub const PROMPT_W: f64 = 356.0;
 pub const PROMPT_H: f64 = 100.0;
 pub const TOAST_W: f64 = 356.0;
-pub const TOAST_H: f64 = 68.0;
-pub const MAIN_W: f64 = 500.0;
-pub const MAIN_H: f64 = 784.0;
+pub const TOAST_H: f64 = 74.0;
+pub const MAIN_W: f64 = 520.0;
+pub const MAIN_H: f64 = 640.0;
+pub const MAIN_MIN_W: f64 = 480.0;
+pub const MAIN_MIN_H: f64 = 520.0;
+pub const MAIN_MAX_W: f64 = 600.0;
+pub const MAIN_MAX_H: f64 = 920.0;
 
 const OVERLAY_LEVEL_PET: isize = 25;
 const OVERLAY_LEVEL_PROMPT: isize = 26;
@@ -61,6 +63,8 @@ pub struct WindowTracker {
     pub minibar_ready: AtomicBool,
     pub prompt_visible: AtomicBool,
     pub pet_suppressed_by_prompt: AtomicBool,
+    pub primary_scale_bits: AtomicU64,
+    pub dock_wake: (Mutex<bool>, Condvar),
     pub pet_dock: Mutex<PetDockRuntime>,
 }
 
@@ -73,7 +77,56 @@ impl Default for WindowTracker {
             minibar_ready: AtomicBool::new(false),
             prompt_visible: AtomicBool::new(false),
             pet_suppressed_by_prompt: AtomicBool::new(false),
+            primary_scale_bits: AtomicU64::new(1.0_f64.to_bits()),
+            dock_wake: (Mutex::new(false), Condvar::new()),
             pet_dock: Mutex::new(PetDockRuntime::default()),
+        }
+    }
+}
+
+impl WindowTracker {
+    pub fn refresh_primary_scale(&self, app: &AppHandle) {
+        let s = app
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map(|m| m.scale_factor())
+            .unwrap_or(1.0)
+            .max(1.0);
+        self.primary_scale_bits.store(s.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn cached_primary_scale(&self) -> f64 {
+        let v = f64::from_bits(self.primary_scale_bits.load(Ordering::Relaxed));
+        if v.is_finite() && v >= 1.0 {
+            v
+        } else {
+            1.0
+        }
+    }
+
+    pub fn wake_dock_watcher(&self) {
+        let (lock, cv) = &self.dock_wake;
+        if let Ok(mut woken) = lock.lock() {
+            *woken = true;
+            cv.notify_one();
+        }
+    }
+
+    pub fn wait_dock_watcher(&self, timeout: Duration) {
+        let (lock, cv) = &self.dock_wake;
+        if let Ok(guard) = lock.lock() {
+            let mut flag = guard;
+            if *flag {
+                *flag = false;
+                return;
+            }
+            let (mut after, _) = cv
+                .wait_timeout(flag, timeout)
+                .unwrap_or_else(|e| e.into_inner());
+            *after = false;
+        } else {
+            std::thread::sleep(timeout);
         }
     }
 }
@@ -251,6 +304,17 @@ pub fn toast_bottom_margin(prompt_visible: bool) -> f64 {
     }
 }
 
+pub fn compute_main_window_size(wa_w_phys: i32, wa_h_phys: i32, scale: f64) -> (f64, f64) {
+    let s = scale.max(1.0);
+    let logical_w = (wa_w_phys as f64 / s).max(MAIN_MIN_W);
+    let logical_h = (wa_h_phys as f64 / s).max(MAIN_MIN_H);
+    let max_w = (logical_w - 32.0).max(MAIN_MIN_W);
+    let max_h = (logical_h - 76.0).max(460.0);
+    let w = MAIN_W.min(max_w).round();
+    let h = MAIN_H.min(max_h).round();
+    (w, h)
+}
+
 fn find_active_monitor(app: &AppHandle) -> Option<Monitor> {
     if let (Ok(cursor), Ok(monitors)) = (app.cursor_position(), app.available_monitors()) {
         #[cfg(target_os = "macos")]
@@ -341,55 +405,134 @@ pub fn clamp_to_monitor(
     }
 }
 
+#[cfg(target_os = "macos")]
 fn apply_window_bounds(
     win: &WebviewWindow,
     pos: PhysicalPosition<i32>,
     size: PhysicalSize<u32>,
     scale: f64,
 ) {
-    let cur_w = win.outer_size().map(|s| s.width).unwrap_or(size.width);
-    let shrinking = size.width < cur_w;
-    #[cfg(target_os = "macos")]
-    {
-        let s = scale.max(1.0);
-        let l_size = Size::Logical(LogicalSize::new(
-            size.width as f64 / s,
-            size.height as f64 / s,
-        ));
-        let l_pos = Position::Logical(LogicalPosition::new(
-            pos.x as f64 / s,
-            pos.y as f64 / s,
-        ));
-        if shrinking {
-            let _ = win.set_size(l_size);
-            let _ = win.set_position(l_pos);
-        } else {
-            let _ = win.set_position(l_pos);
-            let _ = win.set_size(l_size);
-        }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CgPoint {
+        x: f64,
+        y: f64,
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let prev_scale = win.scale_factor().unwrap_or(scale);
-        if shrinking {
-            let _ = win.set_size(Size::Physical(size));
-            let _ = win.set_position(Position::Physical(pos));
-        } else {
-            let _ = win.set_position(Position::Physical(pos));
-            let _ = win.set_size(Size::Physical(size));
-        }
-        // On Windows mixed-DPI multi-monitor setups, crossing to a monitor with a different
-        // scale factor triggers WM_DPICHANGED which may rescale the window after set_position.
-        // Re-apply the exact target physical bounds if DPI changed or outer_size drifted.
-        let new_scale = win.scale_factor().unwrap_or(prev_scale);
-        let cur_size = win.outer_size().ok();
-        if (new_scale - prev_scale).abs() > 0.01
-            || cur_size.is_some_and(|s| s.width != size.width || s.height != size.height)
-        {
-            let _ = win.set_size(Size::Physical(size));
-            let _ = win.set_position(Position::Physical(pos));
-        }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CgSize {
+        width: f64,
+        height: f64,
     }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CgRect {
+        origin: CgPoint,
+        size: CgSize,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayBounds(display: u32) -> CgRect;
+    }
+
+    let s = scale.max(1.0);
+    let lx = pos.x as f64 / s;
+    let ly = pos.y as f64 / s;
+    let lw = size.width as f64 / s;
+    let lh = size.height as f64 / s;
+
+    let win_clone = win.clone();
+    let _ = win.run_on_main_thread(move || {
+        use std::ffi::c_void;
+
+        #[link(name = "objc", kind = "dylib")]
+        extern "C" {
+            fn sel_registerName(name: *const std::ffi::c_char) -> *const c_void;
+            fn objc_msgSend();
+        }
+
+        let Ok(ns_win) = win_clone.ns_window() else {
+            return;
+        };
+        if ns_win.is_null() {
+            return;
+        }
+        unsafe {
+            let main_bounds = CGDisplayBounds(CGMainDisplayID());
+            let primary_h = main_bounds.size.height;
+            let cocoa_y = primary_h - (ly + lh);
+            let frame = CgRect {
+                origin: CgPoint { x: lx, y: cocoa_y },
+                size: CgSize {
+                    width: lw,
+                    height: lh,
+                },
+            };
+            let sel = sel_registerName(c"setFrame:display:".as_ptr());
+            let msg: unsafe extern "C" fn(*mut c_void, *const c_void, CgRect, u8) =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            msg(ns_win, sel, frame, 1);
+        }
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn apply_window_bounds(
+    win: &WebviewWindow,
+    pos: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+) {
+    let win_clone = win.clone();
+    let _ = win.run_on_main_thread(move || {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+        let Ok(hwnd) = win_clone.hwnd() else {
+            return;
+        };
+        let prev_scale = win_clone.scale_factor().unwrap_or(scale);
+        unsafe {
+            SetWindowPos(
+                hwnd.0 as _,
+                std::ptr::null_mut(),
+                pos.x,
+                pos.y,
+                size.width as i32,
+                size.height as i32,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            let new_scale = win_clone.scale_factor().unwrap_or(prev_scale);
+            let cur_size = win_clone.outer_size().ok();
+            if (new_scale - prev_scale).abs() > 0.01
+                || cur_size.is_some_and(|s| s.width != size.width || s.height != size.height)
+            {
+                SetWindowPos(
+                    hwnd.0 as _,
+                    std::ptr::null_mut(),
+                    pos.x,
+                    pos.y,
+                    size.width as i32,
+                    size.height as i32,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn apply_window_bounds(
+    win: &WebviewWindow,
+    pos: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    _scale: f64,
+) {
+    use tauri::{Position, Size};
+    let _ = win.set_position(Position::Physical(pos));
+    let _ = win.set_size(Size::Physical(size));
 }
 
 fn set_minibar_bounds_programmatic(
@@ -798,17 +941,24 @@ fn hide_overlay_window(win: &WebviewWindow) {
 pub fn init_overlay_windows(
     app: &AppHandle,
     initial_theme: ThemeMode,
-    on_minibar_move: impl Fn(PhysicalPosition<i32>) + Send + Sync + 'static,
+    initial_lang: Language,
+    on_minibar_move: impl Fn(PhysicalPosition<i32>, Option<f64>) + Send + Sync + 'static,
 ) {
+    let theme_str = match initial_theme {
+        ThemeMode::System => "system",
+        ThemeMode::Dark => "dark",
+        ThemeMode::Light => "light",
+    };
+
     let minibar = if let Some(w) = app.get_webview_window("minibar") {
         Some(w)
     } else {
         let builder = WebviewWindowBuilder::new(
             app,
             "minibar",
-            WebviewUrl::App("index.html?view=minibar".into()),
+            WebviewUrl::App(format!("index.html?view=minibar&theme={theme_str}").into()),
         )
-        .title("久坐提醒桌宠")
+        .title(i18n::window_title("minibar", initial_lang))
         .inner_size(PET_W, PET_H)
         .visible(false)
         .decorations(false)
@@ -831,12 +981,15 @@ pub fn init_overlay_windows(
         let _ = w.set_always_on_top(true);
         #[cfg(target_os = "windows")]
         configure_win_overlay_exstyle(&w, false);
+        let w_evt = w.clone();
         w.on_window_event(move |event| {
             if let WindowEvent::Moved(pos) = event {
-                on_minibar_move(*pos);
+                let scale = w_evt.scale_factor().ok();
+                on_minibar_move(*pos, scale);
             }
         });
         promote_overlay_window(&w, OVERLAY_LEVEL_PET, false);
+        apply_overlay_theme(&w, initial_theme);
     }
 
     let prompt = if let Some(w) = app.get_webview_window("prompt") {
@@ -845,9 +998,9 @@ pub fn init_overlay_windows(
         let builder = WebviewWindowBuilder::new(
             app,
             "prompt",
-            WebviewUrl::App("index.html?view=prompt".into()),
+            WebviewUrl::App(format!("index.html?view=prompt&theme={theme_str}").into()),
         )
-        .title("该站起来办公了")
+        .title(i18n::window_title("prompt", initial_lang))
         .inner_size(PROMPT_W, PROMPT_H)
         .visible(false)
         .decorations(false)
@@ -881,9 +1034,9 @@ pub fn init_overlay_windows(
         let builder = WebviewWindowBuilder::new(
             app,
             "toast",
-            WebviewUrl::App("index.html?view=toast".into()),
+            WebviewUrl::App(format!("index.html?view=toast&theme={theme_str}").into()),
         )
-        .title("提示")
+        .title(i18n::window_title("toast", initial_lang))
         .inner_size(TOAST_W, TOAST_H)
         .visible(false)
         .decorations(false)
@@ -925,17 +1078,18 @@ pub fn sync_minibar_visibility(
         return;
     };
     if show {
+        tracker.refresh_primary_scale(app);
         let _ = w.set_visible_on_all_workspaces(true);
-        let default_scale = app
-            .primary_monitor()
-            .ok()
-            .flatten()
-            .map(|m| m.scale_factor())
-            .unwrap_or(1.0);
+        let default_scale = tracker.cached_primary_scale();
         let win_scale = w.scale_factor().unwrap_or(default_scale).max(1.0);
 
         let (edge, pos, wa) = if let Some(saved) = saved_pos {
-            let (clamped, wa) = clamp_to_monitor(app, saved.x, saved.y, PET_W, PET_H, win_scale);
+            let saved_scale = saved
+                .scale
+                .filter(|s| s.is_finite() && *s >= 1.0)
+                .unwrap_or(win_scale);
+            let (clamped, wa) =
+                clamp_to_monitor(app, saved.x, saved.y, PET_W, PET_H, saved_scale);
             let exp_w = (PET_W * wa.scale).round() as i32;
             let exp_h = (PET_H * wa.scale).round() as i32;
             if auto_hide && saved_edge != PetDockEdge::None {
@@ -973,6 +1127,9 @@ pub fn sync_minibar_visibility(
             let exp_w = (PET_W * wa.scale).round() as i32;
             let exp_h = (PET_H * wa.scale).round() as i32;
             let mx = (20.0 * wa.scale).round() as i32;
+            #[cfg(target_os = "windows")]
+            let my = (112.0 * wa.scale).round() as i32;
+            #[cfg(not(target_os = "windows"))]
             let my = (20.0 * wa.scale).round() as i32;
             let x = wa.x + wa.w - exp_w - mx;
             let y = wa.y + wa.h - exp_h - my;
@@ -1007,14 +1164,18 @@ pub fn sync_minibar_visibility(
         emit_pet_dock_state(app, tracker);
         if tracker.prompt_visible.load(Ordering::SeqCst) {
             tracker.pet_suppressed_by_prompt.store(true, Ordering::SeqCst);
+            let _ = app.emit_to("minibar", "pet-visibility", false);
             hide_overlay_window(&w);
         } else {
             tracker.pet_suppressed_by_prompt.store(false, Ordering::SeqCst);
+            let _ = app.emit_to("minibar", "pet-visibility", true);
             show_overlay_non_activating(&w, OVERLAY_LEVEL_PET);
         }
+        tracker.wake_dock_watcher();
     } else {
         tracker.minibar_ready.store(false, Ordering::SeqCst);
         tracker.pet_suppressed_by_prompt.store(false, Ordering::SeqCst);
+        let _ = app.emit_to("minibar", "pet-visibility", false);
         if let Ok(mut dock) = tracker.pet_dock.lock() {
             dock.tucked = false;
             dock.dragging = false;
@@ -1026,6 +1187,7 @@ pub fn sync_minibar_visibility(
             dock.last_move_at = None;
         }
         hide_overlay_window(&w);
+        tracker.wake_dock_watcher();
     }
 }
 
@@ -1033,6 +1195,7 @@ pub fn begin_pet_drag(app: &AppHandle, tracker: &WindowTracker) {
     let Some(w) = app.get_webview_window("minibar") else {
         return;
     };
+    tracker.refresh_primary_scale(app);
     let expand_info = {
         let mut dock = tracker.pet_dock.lock().unwrap();
         let expand = if dock.tucked && dock.edge != PetDockEdge::None {
@@ -1053,6 +1216,7 @@ pub fn begin_pet_drag(app: &AppHandle, tracker: &WindowTracker) {
         set_minibar_bounds_programmatic(&w, tracker, pos, size, wa.scale);
     }
     emit_pet_dock_state(app, tracker);
+    tracker.wake_dock_watcher();
 }
 
 pub fn set_pet_pointer_inside(app: &AppHandle, inside: bool, tracker: &WindowTracker) {
@@ -1084,6 +1248,7 @@ pub fn set_pet_pointer_inside(app: &AppHandle, inside: bool, tracker: &WindowTra
     if should_emit {
         emit_pet_dock_state(app, tracker);
     }
+    tracker.wake_dock_watcher();
 }
 
 pub fn set_pet_menu_open(app: &AppHandle, open: bool, tracker: &WindowTracker) {
@@ -1113,10 +1278,12 @@ pub fn set_pet_menu_open(app: &AppHandle, open: bool, tracker: &WindowTracker) {
     if should_emit {
         emit_pet_dock_state(app, tracker);
     }
+    tracker.wake_dock_watcher();
 }
 
 pub fn handle_pet_moved(
     pos: PhysicalPosition<i32>,
+    win_scale: Option<f64>,
     tracker: &WindowTracker,
 ) -> Option<MiniBarPosition> {
     if !tracker.minibar_ready.load(Ordering::SeqCst) {
@@ -1132,26 +1299,28 @@ pub fn handle_pet_moved(
         dock.last_move_at = Some(Instant::now());
         dock.anchor_y = pos.y;
     }
-    Some(MiniBarPosition { x: pos.x, y: pos.y })
+    Some(MiniBarPosition {
+        x: pos.x,
+        y: pos.y,
+        scale: win_scale.filter(|s| s.is_finite() && *s >= 1.0),
+    })
 }
 
-fn cursor_in_monitor_coords(app: &AppHandle, wa: WorkAreaBounds) -> Option<(f64, f64)> {
+fn cursor_in_monitor_coords(
+    app: &AppHandle,
+    wa: WorkAreaBounds,
+    tracker: &WindowTracker,
+) -> Option<(f64, f64)> {
     let cursor = app.cursor_position().ok()?;
     #[cfg(target_os = "macos")]
     {
-        let primary_scale = app
-            .primary_monitor()
-            .ok()
-            .flatten()
-            .map(|m| m.scale_factor())
-            .unwrap_or(1.0)
-            .max(1.0);
+        let primary_scale = tracker.cached_primary_scale();
         let ratio = wa.scale / primary_scale;
         Some((cursor.x * ratio, cursor.y * ratio))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = wa;
+        let _ = (wa, tracker);
         Some((cursor.x, cursor.y))
     }
 }
@@ -1264,12 +1433,14 @@ pub fn step_pet_dock_watcher(
             dock.anchor_y = snapped_y;
             dock.work_area = Some(wa);
         }
+        tracker.refresh_primary_scale(app);
         emit_pet_dock_state(app, tracker);
         result.persisted = Some((
             new_edge,
             MiniBarPosition {
                 x: snapped_x,
                 y: snapped_y,
+                scale: Some(wa.scale),
             },
         ));
         return result;
@@ -1351,7 +1522,7 @@ pub fn step_pet_dock_watcher(
         let (p_pos, p_size) = peek_bounds_for_edge(edge, wa, anchor_y);
         let pad_x = 6.0 * wa.scale;
         let pad_y = 8.0 * wa.scale;
-        let cursor_hits_peek = cursor_in_monitor_coords(app, wa).is_some_and(|(cx, cy)| {
+        let cursor_hits_peek = cursor_in_monitor_coords(app, wa, tracker).is_some_and(|(cx, cy)| {
             let min_x = match edge {
                 PetDockEdge::Left => wa.x as f64 - 2.0 * wa.scale,
                 PetDockEdge::Right => p_pos.x as f64 - pad_x,
@@ -1390,7 +1561,7 @@ pub fn step_pet_dock_watcher(
     } else {
         let (e_pos, e_size) = expanded_bounds_for_edge(edge, wa, anchor_y);
         let pad = 14.0 * wa.scale;
-        let is_inside = match cursor_in_monitor_coords(app, wa) {
+        let is_inside = match cursor_in_monitor_coords(app, wa, tracker) {
             Some((cx, cy)) => {
                 cx >= e_pos.x as f64 - pad
                     && cx <= e_pos.x as f64 + e_size.width as f64 + pad
@@ -1449,6 +1620,7 @@ pub fn show_prompt(app: &AppHandle, tracker: &WindowTracker) {
                 set_minibar_bounds_programmatic(&mw, tracker, p_pos, p_size, wa.scale);
             }
             tracker.pet_suppressed_by_prompt.store(true, Ordering::SeqCst);
+            let _ = app.emit_to("minibar", "pet-visibility", false);
             hide_overlay_window(&mw);
         }
     }
@@ -1461,6 +1633,7 @@ pub fn show_prompt(app: &AppHandle, tracker: &WindowTracker) {
 
 pub fn hide_prompt(app: &AppHandle, restore_pet: bool, tracker: &WindowTracker) {
     tracker.prompt_visible.store(false, Ordering::SeqCst);
+    let _ = app.emit_to("prompt", "prompt-hide", ());
     if let Some(w) = app.get_webview_window("prompt") {
         hide_overlay_window(&w);
     }
@@ -1476,9 +1649,11 @@ pub fn hide_prompt(app: &AppHandle, restore_pet: bool, tracker: &WindowTracker) 
             }
         }
         if let Some(mw) = app.get_webview_window("minibar") {
+            let _ = app.emit_to("minibar", "pet-visibility", true);
             show_overlay_non_activating(&mw, OVERLAY_LEVEL_PET);
             emit_pet_dock_state(app, tracker);
         }
+        tracker.wake_dock_watcher();
     }
 }
 
@@ -1538,6 +1713,9 @@ pub fn sync_theme(app: &AppHandle, mode: ThemeMode) {
     if let Some(w) = app.get_webview_window("main") {
         apply_window_theme(&w, mode);
     }
+    if let Some(mb) = app.get_webview_window("minibar") {
+        apply_overlay_theme(&mb, mode);
+    }
     if let Some(prompt) = app.get_webview_window("prompt") {
         apply_overlay_theme(&prompt, mode);
     }
@@ -1547,8 +1725,10 @@ pub fn sync_theme(app: &AppHandle, mode: ThemeMode) {
 }
 
 pub fn sync_language(app: &AppHandle, lang: Language) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.set_title(i18n::window_title("main", lang));
+    for label in ["main", "minibar", "prompt", "toast"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_title(i18n::window_title(label, lang));
+        }
     }
 }
 
@@ -1583,6 +1763,16 @@ pub fn open_main_window(
     let url = format!("index.html?view=main&tab={tab}&theme={theme_str}");
     let title = i18n::window_title("main", lang);
 
+    let (win_w, win_h) = find_active_monitor(app)
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .map(|m| {
+            let wa = work_area_from_monitor(&m);
+            compute_main_window_size(wa.w, wa.h, wa.scale)
+        })
+        .unwrap_or((MAIN_W, MAIN_H));
+    let min_w = MAIN_MIN_W.min(win_w);
+    let min_h = MAIN_MIN_H.min(win_h);
+
     let requested = match mode {
         ThemeMode::System => None,
         ThemeMode::Dark => Some(Theme::Dark),
@@ -1590,11 +1780,14 @@ pub fn open_main_window(
     };
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
         .title(title)
-        .inner_size(MAIN_W, MAIN_H)
-        .resizable(false)
+        .inner_size(win_w, win_h)
+        .min_inner_size(min_w, min_h)
+        .max_inner_size(MAIN_MAX_W, MAIN_MAX_H)
+        .resizable(true)
         .maximizable(false)
         .center()
-        .visible(true);
+        .visible(true)
+        .disable_drag_drop_handler();
     if let Some(t) = requested {
         builder = builder.theme(Some(t));
         builder = builder.background_color(bg_for_theme(t));
@@ -1697,7 +1890,7 @@ mod tests {
         );
         assert_eq!(tx, x);
         assert_eq!(tw, 712);
-        assert_eq!(th, 136);
+        assert_eq!(th, 148);
         // Toast sits 10 logical px (20 phys px) below prompt bottom
         assert_eq!(ty, y + h as i32 + 20);
     }
@@ -1741,7 +1934,7 @@ mod tests {
             toast_bottom_margin(true),
         );
         assert_eq!(tx, px);
-        assert_eq!((tw, th), (356, 68));
+        assert_eq!((tw, th), (356, 74));
         assert_eq!(ty + th as i32 + 10, py);
 
         // Mixed-DPI Windows secondary monitor at 150% DPI (offset x=1920, 3840x2100 work area)
@@ -1760,10 +1953,22 @@ mod tests {
             toast_bottom_margin(true),
         );
         assert_eq!((pw2, ph2), (534, 150));
-        assert_eq!((tw2, th2), (534, 102));
+        assert_eq!((tw2, th2), (534, 111));
         assert_eq!(px2, tx2);
         // 10 logical px * 1.5 = 15 physical px gap between toast bottom and prompt top
         assert_eq!(ty2 + th2 as i32 + 15, py2);
+    }
+
+    #[test]
+    fn main_window_size_clamps_for_small_displays() {
+        // 13" MacBook Air Retina: 2880x1620 phys @ 2.0x -> 1440x810 logical
+        assert_eq!(compute_main_window_size(2880, 1620, 2.0), (520.0, 640.0));
+        // Windows 1080p @ 150% DPI (48px taskbar -> 1920x1008 phys -> 1280x672 logical)
+        assert_eq!(compute_main_window_size(1920, 1008, 1.5), (520.0, 596.0));
+        // Windows 1366x768 @ 100% DPI (48px taskbar -> 1366x720)
+        assert_eq!(compute_main_window_size(1366, 720, 1.0), (520.0, 640.0));
+        // Very short 1280x560 work area @ 100% DPI -> clamps height safely below work area
+        assert_eq!(compute_main_window_size(1280, 560, 1.0), (520.0, 484.0));
     }
 
     #[test]

@@ -20,16 +20,25 @@ import {
   ToggleRow,
   themeOptions,
 } from "../components/FormRows";
+import { SpriteCanvas } from "../components/SpriteCanvas";
 import { useAppState } from "../hooks/useAppState";
+import { usePetSprite } from "../hooks/usePetSprite";
 import { fallbackLanguage, getMessages } from "../i18n";
-import type { Language, SettingsData, ThemeMode } from "../types";
+import type { Language, SettingsData, ThemeMode, UiSnapshot } from "../types";
+import { PET_PRESETS } from "../utils/petPresets";
 
 export function OnboardingView({
   onBackToMain,
+  snap: providedSnap,
 }: {
   onBackToMain?: () => void;
+  snap?: UiSnapshot | null;
 }) {
-  const snap = useAppState();
+  const snap = useAppState(providedSnap);
+  const sheet = usePetSprite(
+    snap?.settings.petPreset ?? "default",
+    snap?.settings.useCustomPet ?? false
+  );
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   const onboardingCompleted = snap?.onboardingCompleted ?? false;
@@ -85,8 +94,10 @@ export function OnboardingView({
 
   if (!snap) {
     return (
-      <div style={{ padding: 24, color: "var(--ink-subtle)" }}>
-        {getMessages(fallbackLanguage()).loadingSettings}
+      <div className="app-shell">
+        <div style={{ padding: 24, color: "var(--ink-subtle)" }}>
+          {getMessages(fallbackLanguage()).loadingSettings}
+        </div>
       </div>
     );
   }
@@ -105,27 +116,9 @@ export function OnboardingView({
   const isWin = snap.platform === "windows";
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: "var(--canvas)",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      {/* Clean Top Progress Bar */}
-      <div
-        style={{
-          height: 44,
-          padding: "0 22px",
-          borderBottom: "1px solid var(--hairline)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexShrink: 0,
-        }}
-      >
+    <div className="app-shell">
+      {/* Sticky Top Progress Bar */}
+      <div className="app-topbar">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ display: "flex", gap: 4 }}>
             {[1, 2, 3].map((idx) => (
@@ -155,18 +148,12 @@ export function OnboardingView({
         )}
       </div>
 
-      {/* Main Step Content */}
-      <div
-        key={step}
-        className="panel-enter"
-        style={{
-          flex: 1,
-          padding: "20px 24px 16px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 14,
-        }}
-      >
+      {/* Scrollable Main Step Content */}
+      <div key={step} className="app-scroll panel-enter">
+        <div
+          className="page-body"
+          style={{ paddingTop: 18, paddingBottom: 20 }}
+        >
         {step === 1 && (
           <>
             <div>
@@ -174,9 +161,9 @@ export function OnboardingView({
               <div
                 style={{
                   marginTop: 2,
-                  fontSize: 19,
+                  fontSize: 18,
                   fontWeight: 600,
-                  letterSpacing: "-0.4px",
+                  letterSpacing: "-0.35px",
                   color: "var(--ink)",
                 }}
               >
@@ -287,9 +274,9 @@ export function OnboardingView({
               <div
                 style={{
                   marginTop: 2,
-                  fontSize: 19,
+                  fontSize: 18,
                   fontWeight: 600,
-                  letterSpacing: "-0.4px",
+                  letterSpacing: "-0.35px",
                   color: "var(--ink)",
                 }}
               >
@@ -349,9 +336,93 @@ export function OnboardingView({
               <ToggleRow
                 label={s.showMiniBarLabel}
                 description={s.showMiniBarDesc}
+                leading={
+                  <div
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: "var(--rounded-md)",
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--hairline)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <SpriteCanvas
+                      sheet={sheet}
+                      row={4}
+                      fps={6}
+                      size={28}
+                      paused={step !== 2}
+                    />
+                  </div>
+                }
                 checked={snap.settings.showMiniBar}
                 onChange={(checked) => updateSettings({ showMiniBar: checked })}
               />
+              {snap.settings.showMiniBar && (
+                <>
+                  <Divider />
+                  <div
+                    role="radiogroup"
+                    aria-label={s.petPickerAria}
+                    style={{
+                      padding: "8px 14px 10px",
+                      display: "grid",
+                      gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+                      gap: 5,
+                    }}
+                  >
+                    {PET_PRESETS.map((preset) => {
+                      const active =
+                        !snap.settings.useCustomPet &&
+                        snap.settings.petPreset === preset.id;
+                      const label =
+                        lang === "en" ? preset.labelEn : preset.labelZh;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`pet-preset-btn${active ? " is-active" : ""}`}
+                          style={{ padding: "5px 2px 4px", gap: 3 }}
+                          onClick={() =>
+                            updateSettings({
+                              petPreset: preset.id,
+                              useCustomPet: false,
+                            })
+                          }
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pet-thumb"
+                            style={{
+                              width: 28,
+                              height: 28,
+                              backgroundImage: `url(${preset.url})`,
+                            }}
+                          />
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: active ? 500 : 400,
+                              maxWidth: "100%",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
               <Divider />
               <ToggleRow
                 label={s.autostartLabel}
@@ -371,9 +442,9 @@ export function OnboardingView({
               <div
                 style={{
                   marginTop: 2,
-                  fontSize: 19,
+                  fontSize: 18,
                   fontWeight: 600,
-                  letterSpacing: "-0.4px",
+                  letterSpacing: "-0.35px",
                   color: "var(--ink)",
                 }}
               >
@@ -457,18 +528,7 @@ export function OnboardingView({
                     </div>
                   </div>
                 </div>
-                <kbd
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 11.5,
-                    color: "var(--ink)",
-                    background: "var(--surface-2)",
-                    border: "1px solid var(--hairline-strong)",
-                    borderRadius: "var(--rounded-xs)",
-                    padding: "2px 7px",
-                    flexShrink: 0,
-                  }}
-                >
+                <kbd className="kbd-chip" style={{ flexShrink: 0, padding: "2px 7px" }}>
                   {snap.shortcutLabel}
                 </kbd>
               </div>
@@ -560,20 +620,11 @@ export function OnboardingView({
             </div>
           </>
         )}
+        </div>
       </div>
 
-      {/* Bottom Action Footer */}
-      <div
-        style={{
-          height: 56,
-          padding: "0 24px",
-          borderTop: "1px solid var(--hairline)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexShrink: 0,
-        }}
-      >
+      {/* Sticky Bottom Action Footer */}
+      <div className="app-footer">
         {step === 1 ? (
           snap.onboardingCompleted ? (
             <span />

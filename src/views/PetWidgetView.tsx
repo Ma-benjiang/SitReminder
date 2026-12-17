@@ -51,12 +51,16 @@ function resolvePetAnimation(
 
 export function PetWidgetView() {
   const snap = useAppState();
-  const sheet = usePetSprite(snap?.settings.useCustomPet ?? false);
+  const sheet = usePetSprite(
+    snap?.settings.petPreset ?? "default",
+    snap?.settings.useCustomPet ?? false
+  );
   const [dock, setDock] = useState<PetDockState>({
     edge: "none",
     tucked: false,
     dragging: false,
   });
+  const [petVisible, setPetVisible] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [reaction, setReaction] = useState<"none" | "happy" | "alert">("none");
   const [pillFlashed, setPillFlashed] = useState(false);
@@ -75,8 +79,15 @@ export function PetWidgetView() {
       })
       .catch(() => {});
 
-    const unlistenPromise = listen<PetDockState>("pet-dock-state", (event) => {
-      if (active) setDock(event.payload);
+    const unlistenDockPromise = listen<PetDockState>(
+      "pet-dock-state",
+      (event) => {
+        if (active) setDock(event.payload);
+      }
+    );
+
+    const unlistenVisPromise = listen<boolean>("pet-visibility", (event) => {
+      if (active) setPetVisible(Boolean(event.payload));
     });
 
     const clearOnBlur = () => {
@@ -88,7 +99,8 @@ export function PetWidgetView() {
     return () => {
       active = false;
       window.removeEventListener("blur", clearOnBlur);
-      unlistenPromise.then((unlisten) => unlisten());
+      unlistenDockPromise.then((unlisten) => unlisten());
+      unlistenVisPromise.then((unlisten) => unlisten());
       if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
       if (pillFlashTimerRef.current) window.clearTimeout(pillFlashTimerRef.current);
       if (dblClickTimerRef.current) window.clearTimeout(dblClickTimerRef.current);
@@ -152,16 +164,9 @@ export function PetWidgetView() {
         window.clearTimeout(dblClickTimerRef.current);
         dblClickTimerRef.current = null;
       }
-      if (dock.tucked) {
-        invoke("pet_drag_start")
-          .then(() => getCurrentWindow().startDragging())
-          .catch(() => {});
-      } else {
-        invoke("pet_drag_start").catch(() => {});
-        getCurrentWindow()
-          .startDragging()
-          .catch(() => {});
-      }
+      invoke("pet_drag_start")
+        .then(() => getCurrentWindow().startDragging())
+        .catch(() => {});
     }
   };
 
@@ -256,6 +261,7 @@ export function PetWidgetView() {
           fps={fps}
           size={96}
           flipX={dock.tucked && dock.edge === "right"}
+          paused={!petVisible}
         />
 
         {/* Subtle edge-peek status indicator dot when tucked */}
@@ -301,8 +307,8 @@ export function PetWidgetView() {
           alignItems: "center",
           gap: 6,
           height: 26,
-          padding: "0 10px",
-          maxWidth: 140,
+          padding: "0 9px",
+          maxWidth: 144,
           borderRadius: "var(--rounded-pill)",
           background: "var(--pet-pill-bg)",
           border: `1px solid ${
@@ -337,7 +343,22 @@ export function PetWidgetView() {
             textOverflow: "ellipsis",
           }}
         >
-          {vis.clock ? `${vis.label} · ${vis.clock}` : vis.label}
+          {(() => {
+            if (!vis.clock) return vis.label;
+            if (
+              snap.phase === "suspended" &&
+              snap.suspendRemainingSecs >= 3600
+            ) {
+              const hrs = Math.max(
+                1,
+                Math.floor(snap.suspendRemainingSecs / 3600)
+              );
+              const concise =
+                snap.settings.language === "zh" ? `${hrs} 小时` : `${hrs}h`;
+              return `${vis.label} · ${concise}`;
+            }
+            return `${vis.label} · ${vis.clock}`;
+          })()}
         </span>
 
         {vis.progress > 0 && (

@@ -1,12 +1,30 @@
 use crate::model::{DailyRecord, DayStatDto, PersistedStore};
 use chrono::{Duration, Local, NaiveDate};
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const DATA_FILE_NAME: &str = "sitreminder-data.json";
+const DATA_BAK_NAME: &str = "sitreminder-data.json.bak";
+const DATA_CORRUPT_NAME: &str = "sitreminder-data.json.corrupt";
 const CUSTOM_PET_FILE_NAME: &str = "custom-pet-sprite.png";
 const MAX_CUSTOM_PET_BYTES: usize = 16 * 1024 * 1024;
 const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+
+fn write_atomic_synced(path: &Path, tmp: &Path, bytes: &[u8]) -> Result<(), String> {
+    {
+        let mut file = File::create(tmp).map_err(|e| format!("create tmp failed: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("write tmp failed: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("sync tmp failed: {e}"))?;
+    }
+    if let Err(err) = fs::rename(tmp, path) {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        fs::rename(tmp, path).map_err(|e2| format!("rename tmp failed: {err}; retry: {e2}"))?;
+    }
+    Ok(())
+}
 
 pub fn data_file_path(config_dir: &Path) -> PathBuf {
     config_dir.join(DATA_FILE_NAME)
@@ -29,8 +47,7 @@ pub fn save_custom_pet_bytes(config_dir: &Path, bytes: &[u8]) -> Result<(), Stri
     fs::create_dir_all(config_dir).map_err(|e| format!("create config dir failed: {e}"))?;
     let path = custom_pet_path(config_dir);
     let tmp = config_dir.join(format!("{CUSTOM_PET_FILE_NAME}.tmp"));
-    fs::write(&tmp, bytes).map_err(|e| format!("write tmp sprite failed: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("rename tmp sprite failed: {e}"))?;
+    write_atomic_synced(&path, &tmp, bytes)?;
     Ok(())
 }
 
@@ -51,20 +68,37 @@ pub fn delete_custom_pet(config_dir: &Path) {
 
 pub fn load_store(config_dir: &Path) -> PersistedStore {
     let path = data_file_path(config_dir);
-    match fs::read_to_string(&path) {
-        Ok(content) => serde_json::from_str::<PersistedStore>(&content).unwrap_or_default(),
-        Err(_) => PersistedStore::default(),
+    let bak = config_dir.join(DATA_BAK_NAME);
+    if let Ok(content) = fs::read_to_string(&path) {
+        match serde_json::from_str::<PersistedStore>(&content) {
+            Ok(parsed) => return parsed,
+            Err(err) => {
+                eprintln!("Corrupt store JSON at {}: {err}", path.display());
+                let corrupt = config_dir.join(DATA_CORRUPT_NAME);
+                let _ = fs::copy(&path, &corrupt);
+            }
+        }
     }
+    if let Ok(bak_content) = fs::read_to_string(&bak) {
+        if let Ok(parsed) = serde_json::from_str::<PersistedStore>(&bak_content) {
+            eprintln!("Recovered store from backup {}", bak.display());
+            return parsed;
+        }
+    }
+    PersistedStore::default()
 }
 
 pub fn save_store(config_dir: &Path, store: &PersistedStore) -> Result<(), String> {
     fs::create_dir_all(config_dir).map_err(|e| format!("create config dir failed: {e}"))?;
     let path = data_file_path(config_dir);
     let tmp = config_dir.join(format!("{DATA_FILE_NAME}.tmp"));
+    let bak = config_dir.join(DATA_BAK_NAME);
     let json =
         serde_json::to_string_pretty(store).map_err(|e| format!("serialize store failed: {e}"))?;
-    fs::write(&tmp, json).map_err(|e| format!("write tmp store failed: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("rename tmp store failed: {e}"))?;
+    if path.exists() {
+        let _ = fs::copy(&path, &bak);
+    }
+    write_atomic_synced(&path, &tmp, json.as_bytes())?;
     Ok(())
 }
 
@@ -216,7 +250,41 @@ mod tests {
         assert_eq!(migrated.settings.work_minutes, 45.0);
         assert!(migrated.settings.show_mini_bar);
         assert!(migrated.settings.pet_edge_auto_hide);
+        assert_eq!(migrated.settings.pet_preset, "default");
         assert!(!migrated.settings.use_custom_pet);
         assert_eq!(migrated.pet_dock_edge, PetDockEdge::None);
+        assert_eq!(migrated.mini_bar_pos.unwrap().scale, None);
+    }
+
+    #[test]
+    fn corrupt_primary_store_is_quarantined_and_falls_back_to_backup() {
+        let unique = format!(
+            "sitreminder-store-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let _ = fs::remove_dir_all(&dir);
+
+        let mut store1 = PersistedStore::default();
+        store1.onboarding_completed = true;
+        store1.settings.work_minutes = 40.0;
+        save_store(&dir, &store1).unwrap();
+
+        let mut store2 = store1.clone();
+        store2.settings.work_minutes = 55.0;
+        save_store(&dir, &store2).unwrap();
+
+        // Corrupt the primary file -> should preserve .corrupt and recover previous valid .bak
+        fs::write(data_file_path(&dir), "{broken-json").unwrap();
+        let loaded = load_store(&dir);
+        assert!(loaded.onboarding_completed);
+        assert_eq!(loaded.settings.work_minutes, 40.0);
+        assert!(dir.join(DATA_CORRUPT_NAME).exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

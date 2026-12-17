@@ -28,14 +28,34 @@ pub enum SideEffect {
 
 pub const PROMPT_AUTO_DISMISS_SECS: f64 = 90.0;
 
+fn sanitize_f64(value: f64, fallback: f64, min: f64, max: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(min, max)
+    } else {
+        fallback.clamp(min, max)
+    }
+}
+
+pub fn sanitize_pet_preset(raw: &str) -> String {
+    match raw {
+        "default" | "usagi" | "hedgehog" | "labubu" | "miku" | "paimon" | "frieren" => {
+            raw.to_string()
+        }
+        _ => "default".into(),
+    }
+}
+
 pub struct AppEngine {
     pub store: PersistedStore,
+    pub store_dirty: bool,
     pub phase: Phase,
     pub work_elapsed: f64,
     pub sit_extra_minutes: f64,
     pub pre_stand_work_elapsed: Option<f64>,
     pub pre_stand_sit_extra: f64,
     pub stand_start_ts: Option<f64>,
+    pub stand_start_day: Option<NaiveDate>,
+    pub last_stand_tick_ts: Option<f64>,
     pub stand_extra_minutes: f64,
     pub sit_prompted: bool,
     pub prompt_preview: bool,
@@ -52,6 +72,7 @@ pub struct AppEngine {
 
 impl AppEngine {
     pub fn new(mut store: PersistedStore, now_ts: f64) -> Self {
+        let mut store_dirty = false;
         let mut phase = if store.onboarding_completed {
             Phase::Working
         } else {
@@ -62,16 +83,20 @@ impl AppEngine {
                 phase = Phase::Suspended;
             } else {
                 store.suspend_until_ts = None;
+                store_dirty = true;
             }
         }
         Self {
             store,
+            store_dirty,
             phase,
             work_elapsed: 0.0,
             sit_extra_minutes: 0.0,
             pre_stand_work_elapsed: None,
             pre_stand_sit_extra: 0.0,
             stand_start_ts: None,
+            stand_start_day: None,
+            last_stand_tick_ts: None,
             stand_extra_minutes: 0.0,
             sit_prompted: false,
             prompt_preview: false,
@@ -205,6 +230,7 @@ impl AppEngine {
                     Phase::Suspended => {
                         self.store.suspended_remaining = 0.0;
                         self.store.suspend_from_prompted = false;
+                        self.store_dirty = true;
                     }
                     Phase::Idle | Phase::Standing => {}
                 }
@@ -259,6 +285,7 @@ impl AppEngine {
                     self.work_elapsed += dt_secs;
                     let rec = self.store.days.entry(day_key).or_default();
                     rec.sit_seconds += dt_secs;
+                    self.store_dirty = true;
                     if self.work_elapsed >= self.work_target_secs() && !self.fullscreen_busy {
                         effects.extend(self.prompt_stand_up(now_ts));
                     }
@@ -269,6 +296,7 @@ impl AppEngine {
                     self.work_elapsed += dt_secs;
                     let rec = self.store.days.entry(day_key).or_default();
                     rec.sit_seconds += dt_secs;
+                    self.store_dirty = true;
                 }
                 if self.fullscreen_busy {
                     self.clear_prompt_auto_dismiss();
@@ -292,8 +320,11 @@ impl AppEngine {
                         self.stand_start_ts = Some(s + dt_secs);
                     }
                 } else {
-                    let rec = self.store.days.entry(day_key).or_default();
+                    let stand_key = format_day_key(self.stand_start_day.unwrap_or(today));
+                    let rec = self.store.days.entry(stand_key).or_default();
                     rec.stand_seconds += dt_secs;
+                    self.store_dirty = true;
+                    self.last_stand_tick_ts = Some(now_ts);
                     let elapsed = self.stood_secs(now_ts);
                     if !self.sit_prompted && elapsed >= self.stand_target_secs() {
                         if !self.fullscreen_busy {
@@ -331,42 +362,69 @@ impl AppEngine {
         effects
     }
 
+    fn record_or_undo_standing(&mut self, stood: f64, now_ts: f64, today: NaiveDate) -> bool {
+        let stat_key = format_day_key(self.stand_start_day.unwrap_or(today));
+        if stood >= 15.0 {
+            let sub_tick = if self.away {
+                0.0
+            } else {
+                self.last_stand_tick_ts
+                    .map(|t| (now_ts - t).clamp(0.0, 2.0))
+                    .unwrap_or(0.0)
+            };
+            let rec = self.store.days.entry(stat_key).or_default();
+            rec.stand_seconds += sub_tick;
+            rec.stand_count += 1;
+            if stood > rec.stand_max_seconds {
+                rec.stand_max_seconds = stood;
+            }
+            rec.last_stand_ts = Some(now_ts as i64);
+            self.store_dirty = true;
+            true
+        } else {
+            if let Some(rec) = self.store.days.get_mut(&stat_key) {
+                rec.rounds = rec.rounds.saturating_sub(1);
+                rec.stand_seconds = (rec.stand_seconds - stood).max(0.0);
+                self.store_dirty = true;
+            }
+            false
+        }
+    }
+
     fn auto_finish_standing_silently(
         &mut self,
         now_ts: f64,
         today: NaiveDate,
     ) -> Vec<SideEffect> {
         let stood = self.stood_secs(now_ts);
-        let key = format_day_key(today);
-        if stood >= 15.0 {
-            let rec = self.store.days.entry(key).or_default();
-            rec.stand_count += 1;
-            if stood > rec.stand_max_seconds {
-                rec.stand_max_seconds = stood;
-            }
-            rec.last_stand_ts = Some(now_ts as i64);
-        } else if let Some(rec) = self.store.days.get_mut(&key) {
-            rec.rounds = rec.rounds.saturating_sub(1);
-            rec.stand_seconds = (rec.stand_seconds - stood).max(0.0);
-        }
+        self.record_or_undo_standing(stood, now_ts, today);
         let mut effects = self.begin_work();
         effects.push(SideEffect::Persist);
         effects
     }
 
     pub fn begin_work(&mut self) -> Vec<SideEffect> {
+        let mut effects = vec![SideEffect::HidePrompt];
+        if !self.store.onboarding_completed {
+            self.store.onboarding_completed = true;
+            self.store_dirty = true;
+            effects.push(SideEffect::SyncMiniBar);
+            effects.push(SideEffect::Persist);
+        }
         self.phase = Phase::Working;
         self.work_elapsed = 0.0;
         self.sit_extra_minutes = 0.0;
         self.pre_stand_work_elapsed = None;
         self.pre_stand_sit_extra = 0.0;
         self.stand_start_ts = None;
+        self.stand_start_day = None;
+        self.last_stand_tick_ts = None;
         self.stand_extra_minutes = 0.0;
         self.sit_prompted = false;
         self.prompt_preview = false;
         self.clear_prompt_auto_dismiss();
         self.stand_nudge_at = None;
-        vec![SideEffect::HidePrompt]
+        effects
     }
 
     fn emit_corner_or_notification(
@@ -414,16 +472,27 @@ impl AppEngine {
     }
 
     pub fn extend_sitting(&mut self, minutes: f64, announce: bool) -> Vec<SideEffect> {
-        self.sit_extra_minutes += minutes;
-        self.phase = Phase::Working;
+        if !matches!(self.phase, Phase::Working | Phase::Prompted | Phase::Paused)
+            || !minutes.is_finite()
+            || minutes <= 0.0
+        {
+            return Vec::new();
+        }
+        let clamped_mins = minutes.min(240.0);
+        self.sit_extra_minutes += clamped_mins;
+        if self.phase == Phase::Paused {
+            self.paused_remaining += clamped_mins * 60.0;
+        } else {
+            self.phase = Phase::Working;
+        }
         self.prompt_preview = false;
         self.clear_prompt_auto_dismiss();
         let mut effects = vec![SideEffect::HidePrompt];
         if announce {
             let lang = self.store.settings.language;
             effects.push(SideEffect::ShowToast(ToastPayload {
-                title: i18n::extend_sitting_title(minutes as u32, lang),
-                body: i18n::extend_sitting_body(platform_shortcut(), lang),
+                title: i18n::extend_sitting_title(clamped_mins as u32, lang),
+                body: i18n::extend_sitting_body(platform_shortcut(), self.shortcut_registered, lang),
                 seconds: 3,
                 variant: "muted".into(),
             }));
@@ -432,10 +501,15 @@ impl AppEngine {
     }
 
     pub fn start_standing(&mut self, now_ts: f64, today: NaiveDate) -> Vec<SideEffect> {
+        if !matches!(self.phase, Phase::Working | Phase::Prompted | Phase::Paused) {
+            return Vec::new();
+        }
         self.pre_stand_work_elapsed = Some(self.work_elapsed);
         self.pre_stand_sit_extra = self.sit_extra_minutes;
         self.phase = Phase::Standing;
         self.stand_start_ts = Some(now_ts);
+        self.stand_start_day = Some(today);
+        self.last_stand_tick_ts = Some(now_ts);
         self.stand_extra_minutes = 0.0;
         self.sit_prompted = false;
         self.prompt_preview = false;
@@ -444,6 +518,7 @@ impl AppEngine {
 
         let rec = self.store.days.entry(format_day_key(today)).or_default();
         rec.rounds += 1;
+        self.store_dirty = true;
 
         let mut effects = vec![SideEffect::HidePrompt, SideEffect::Persist];
         if self.store.settings.play_sound {
@@ -452,7 +527,12 @@ impl AppEngine {
         let lang = self.store.settings.language;
         effects.push(SideEffect::ShowToast(ToastPayload {
             title: i18n::start_standing_title(lang),
-            body: i18n::start_standing_body(platform_shortcut(), lang),
+            body: i18n::start_standing_body(
+                platform_shortcut(),
+                self.store.settings.show_mini_bar,
+                self.shortcut_registered,
+                lang,
+            ),
             seconds: 3,
             variant: "primary".into(),
         }));
@@ -462,11 +542,16 @@ impl AppEngine {
     fn prompt_sit_down(&mut self, now_ts: f64, elapsed: f64) -> Vec<SideEffect> {
         let lang = self.store.settings.language;
         let minutes = (elapsed / 60.0) as u32;
-        let next = self.store.settings.work_minutes.round().max(1.0) as u32;
         let notify_title = i18n::prompt_sit_down_notify_title(lang);
         let fallback = ToastPayload {
             title: i18n::prompt_sit_down_toast_title(lang),
-            body: i18n::prompt_sit_down_body(minutes, next, platform_shortcut(), lang),
+            body: i18n::prompt_sit_down_body(
+                minutes,
+                platform_shortcut(),
+                self.store.settings.show_mini_bar,
+                self.shortcut_registered,
+                lang,
+            ),
             seconds: 8,
             variant: "primary".into(),
         };
@@ -474,14 +559,13 @@ impl AppEngine {
     }
 
     pub fn confirm_sit_down(&mut self, now_ts: f64, today: NaiveDate) -> Vec<SideEffect> {
+        if self.phase != Phase::Standing {
+            return Vec::new();
+        }
         let stood = self.stood_secs(now_ts);
         let lang = self.store.settings.language;
 
-        if stood < 15.0 {
-            if let Some(rec) = self.store.days.get_mut(&format_day_key(today)) {
-                rec.rounds = rec.rounds.saturating_sub(1);
-                rec.stand_seconds = (rec.stand_seconds - stood).max(0.0);
-            }
+        if !self.record_or_undo_standing(stood, now_ts, today) {
             let restored_elapsed = self.pre_stand_work_elapsed.take().unwrap_or(0.0);
             let restored_extra = self.pre_stand_sit_extra;
             self.pre_stand_sit_extra = 0.0;
@@ -504,15 +588,6 @@ impl AppEngine {
 
         self.pre_stand_work_elapsed = None;
         self.pre_stand_sit_extra = 0.0;
-
-        if stood > 0.0 {
-            let rec = self.store.days.entry(format_day_key(today)).or_default();
-            rec.stand_count += 1;
-            if stood > rec.stand_max_seconds {
-                rec.stand_max_seconds = stood;
-            }
-            rec.last_stand_ts = Some(now_ts as i64);
-        }
 
         let next = self.store.settings.work_minutes.round().max(1.0) as u32;
 
@@ -555,6 +630,9 @@ impl AppEngine {
         self.pre_stand_sit_extra = 0.0;
         self.prompt_preview = false;
         self.clear_prompt_auto_dismiss();
+        if self.phase == Phase::Paused {
+            self.paused_remaining = self.work_target_secs();
+        }
         let mut effects = Vec::new();
         if self.phase == Phase::Prompted {
             self.phase = Phase::Working;
@@ -572,7 +650,11 @@ impl AppEngine {
     }
 
     pub fn stand_more(&mut self, minutes: f64) -> Vec<SideEffect> {
-        self.stand_extra_minutes += minutes;
+        if self.phase != Phase::Standing || !minutes.is_finite() || minutes <= 0.0 {
+            return Vec::new();
+        }
+        let clamped_mins = minutes.min(120.0);
+        self.stand_extra_minutes += clamped_mins;
         self.sit_prompted = false;
         self.clear_prompt_auto_dismiss();
         self.stand_nudge_at = None;
@@ -580,7 +662,7 @@ impl AppEngine {
         vec![
             SideEffect::HidePrompt,
             SideEffect::ShowToast(ToastPayload {
-                title: i18n::stand_more_title(minutes as u32, lang),
+                title: i18n::stand_more_title(clamped_mins as u32, lang),
                 body: i18n::stand_more_body(lang),
                 seconds: 3,
                 variant: "primary".into(),
@@ -589,6 +671,10 @@ impl AppEngine {
     }
 
     pub fn suspend(&mut self, minutes: f64, now_ts: f64, today: NaiveDate) -> Vec<SideEffect> {
+        if !minutes.is_finite() || minutes <= 0.0 {
+            return Vec::new();
+        }
+        let clamped_mins = minutes.min(24.0 * 60.0);
         self.store.suspend_from_prompted = self.phase == Phase::Prompted;
         match self.phase {
             Phase::Working => {
@@ -599,33 +685,22 @@ impl AppEngine {
             }
             Phase::Standing => {
                 let stood = self.stood_secs(now_ts);
-                let key = format_day_key(today);
-                if stood >= 15.0 {
-                    let rec = self.store.days.entry(key).or_default();
-                    rec.stand_count += 1;
-                    if stood > rec.stand_max_seconds {
-                        rec.stand_max_seconds = stood;
-                    }
-                    rec.last_stand_ts = Some(now_ts as i64);
+                if self.record_or_undo_standing(stood, now_ts, today) {
                     self.work_elapsed = 0.0;
                     self.sit_extra_minutes = 0.0;
                     self.store.suspended_remaining = 0.0;
+                } else if let Some(prev_elapsed) = self.pre_stand_work_elapsed {
+                    self.work_elapsed = prev_elapsed;
+                    self.sit_extra_minutes = self.pre_stand_sit_extra;
+                    self.store.suspended_remaining = self.remaining_work();
                 } else {
-                    if let Some(rec) = self.store.days.get_mut(&key) {
-                        rec.rounds = rec.rounds.saturating_sub(1);
-                        rec.stand_seconds = (rec.stand_seconds - stood).max(0.0);
-                    }
-                    if let Some(prev_elapsed) = self.pre_stand_work_elapsed {
-                        self.work_elapsed = prev_elapsed;
-                        self.sit_extra_minutes = self.pre_stand_sit_extra;
-                        self.store.suspended_remaining = self.remaining_work();
-                    } else {
-                        self.store.suspended_remaining = 0.0;
-                    }
+                    self.store.suspended_remaining = 0.0;
                 }
                 self.pre_stand_work_elapsed = None;
                 self.pre_stand_sit_extra = 0.0;
                 self.stand_start_ts = None;
+                self.stand_start_day = None;
+                self.last_stand_tick_ts = None;
                 self.stand_extra_minutes = 0.0;
                 self.sit_prompted = false;
                 self.stand_nudge_at = None;
@@ -634,7 +709,8 @@ impl AppEngine {
         }
         self.prompt_preview = false;
         self.clear_prompt_auto_dismiss();
-        self.store.suspend_until_ts = Some(now_ts + minutes * 60.0);
+        self.store.suspend_until_ts = Some(now_ts + clamped_mins * 60.0);
+        self.store_dirty = true;
         self.phase = Phase::Suspended;
         vec![SideEffect::HidePrompt, SideEffect::Persist]
     }
@@ -659,8 +735,12 @@ impl AppEngine {
     }
 
     pub fn extend_suspend(&mut self, minutes: f64) -> Vec<SideEffect> {
+        if !minutes.is_finite() || minutes <= 0.0 {
+            return Vec::new();
+        }
         if let Some(until) = self.store.suspend_until_ts {
-            self.store.suspend_until_ts = Some(until + minutes * 60.0);
+            self.store.suspend_until_ts = Some(until + minutes.min(24.0 * 60.0) * 60.0);
+            self.store_dirty = true;
             return vec![SideEffect::Persist];
         }
         Vec::new()
@@ -670,10 +750,16 @@ impl AppEngine {
         let saved_left = self.store.suspended_remaining;
         self.store.suspended_remaining = 0.0;
         self.store.suspend_until_ts = None;
+        self.store_dirty = true;
 
         if self.phase == Phase::Suspended {
             if self.store.suspend_from_prompted {
                 self.store.suspend_from_prompted = false;
+                if self.fullscreen_busy {
+                    self.phase = Phase::Working;
+                    self.work_elapsed = self.work_elapsed.max(self.work_target_secs());
+                    return vec![SideEffect::Persist];
+                }
                 let mut effects = self.prompt_stand_up(now_ts);
                 effects.push(SideEffect::Persist);
                 return effects;
@@ -689,7 +775,7 @@ impl AppEngine {
         }
 
         let mut effects = vec![SideEffect::Persist];
-        if announce {
+        if announce && !self.fullscreen_busy {
             let m = self.store.settings.work_minutes.round().max(1.0) as u32;
             let lang = self.store.settings.language;
             effects.push(SideEffect::ShowToast(ToastPayload {
@@ -723,6 +809,7 @@ impl AppEngine {
             return Vec::new();
         }
         self.store.settings.use_custom_pet = enabled;
+        self.store_dirty = true;
         vec![SideEffect::Persist]
     }
 
@@ -732,20 +819,28 @@ impl AppEngine {
         let prev_fs = self.fullscreen_busy;
         let prev_theme = self.store.settings.theme;
         let prev_lang = self.store.settings.language;
+        let prev = &self.store.settings;
         self.store.settings = SettingsData {
-            work_minutes: next.work_minutes.clamp(10.0, 120.0),
-            stand_minutes: next.stand_minutes.clamp(1.0, 30.0),
-            idle_pause_minutes: next.idle_pause_minutes.clamp(1.0, 15.0),
+            work_minutes: sanitize_f64(next.work_minutes, prev.work_minutes, 10.0, 120.0),
+            stand_minutes: sanitize_f64(next.stand_minutes, prev.stand_minutes, 1.0, 30.0),
+            idle_pause_minutes: sanitize_f64(
+                next.idle_pause_minutes,
+                prev.idle_pause_minutes,
+                1.0,
+                15.0,
+            ),
             show_overlay: next.show_overlay,
             pause_in_fullscreen: next.pause_in_fullscreen,
             play_sound: next.play_sound,
             show_mini_bar: next.show_mini_bar,
             pet_edge_auto_hide: next.pet_edge_auto_hide,
+            pet_preset: sanitize_pet_preset(&next.pet_preset),
             use_custom_pet: next.use_custom_pet,
             use_notification: next.use_notification,
             theme: next.theme,
             language: next.language,
         };
+        self.store_dirty = true;
 
         if !self.store.settings.pause_in_fullscreen {
             self.fullscreen_busy = false;
@@ -805,6 +900,7 @@ impl AppEngine {
 
     pub fn toggle_mini_bar(&mut self) -> Vec<SideEffect> {
         self.store.settings.show_mini_bar = !self.store.settings.show_mini_bar;
+        self.store_dirty = true;
         vec![SideEffect::SyncMiniBar, SideEffect::Persist]
     }
 
@@ -813,21 +909,16 @@ impl AppEngine {
             return Vec::new();
         }
         self.store.settings.theme = next;
+        self.store_dirty = true;
         vec![SideEffect::SyncTheme(next), SideEffect::Persist]
-    }
-
-    pub fn toggle_theme(&mut self) -> Vec<SideEffect> {
-        let next = match self.store.settings.theme {
-            ThemeMode::System => ThemeMode::Dark,
-            ThemeMode::Dark => ThemeMode::Light,
-            ThemeMode::Light => ThemeMode::System,
-        };
-        self.set_theme(next)
     }
 
     pub fn complete_onboarding(&mut self) -> Vec<SideEffect> {
         let first_time = !self.store.onboarding_completed;
         self.store.onboarding_completed = true;
+        if first_time {
+            self.store_dirty = true;
+        }
         self.prompt_preview = false;
         let mut effects = vec![SideEffect::HidePrompt];
         if self.phase == Phase::Idle {
@@ -1058,6 +1149,7 @@ mod tests {
         assert!(engine.sit_prompted);
         assert!(fx.contains(&SideEffect::ShowPrompt));
 
+        engine.tick(1070.0, 5.0, 0.0, false, test_date());
         let fx_sit = engine.confirm_sit_down(1070.0, test_date());
         assert_eq!(engine.phase, Phase::Working);
         assert_eq!(engine.work_elapsed, 0.0);
@@ -1067,7 +1159,7 @@ mod tests {
         assert_eq!(rec.rounds, 1);
         assert_eq!(rec.stand_count, 1);
         assert!((rec.stand_max_seconds - 70.0).abs() < 0.01);
-        assert!((rec.stand_seconds - 65.0).abs() < 0.01);
+        assert!((rec.stand_seconds - 70.0).abs() < 0.01);
     }
 
     #[test]
@@ -1140,32 +1232,28 @@ mod tests {
         let mut engine = new_engine(1000.0);
         assert_eq!(engine.store.settings.theme, ThemeMode::System);
 
-        let fx = engine.toggle_theme();
+        let fx = engine.set_theme(ThemeMode::Dark);
         assert_eq!(engine.store.settings.theme, ThemeMode::Dark);
         assert_eq!(
             fx,
             vec![SideEffect::SyncTheme(ThemeMode::Dark), SideEffect::Persist]
         );
 
-        let fx2 = engine.toggle_theme();
+        let fx2 = engine.set_theme(ThemeMode::Light);
         assert_eq!(engine.store.settings.theme, ThemeMode::Light);
         assert_eq!(
             fx2,
             vec![SideEffect::SyncTheme(ThemeMode::Light), SideEffect::Persist]
         );
 
-        let fx3 = engine.toggle_theme();
-        assert_eq!(engine.store.settings.theme, ThemeMode::System);
-        assert_eq!(
-            fx3,
-            vec![SideEffect::SyncTheme(ThemeMode::System), SideEffect::Persist]
-        );
+        // No-op when setting same theme
+        assert!(engine.set_theme(ThemeMode::Light).is_empty());
 
         let mut next = engine.store.settings.clone();
-        next.theme = ThemeMode::Dark;
+        next.theme = ThemeMode::System;
         let fx4 = engine.update_settings(next, 1000.0);
-        assert_eq!(engine.store.settings.theme, ThemeMode::Dark);
-        assert!(fx4.contains(&SideEffect::SyncTheme(ThemeMode::Dark)));
+        assert_eq!(engine.store.settings.theme, ThemeMode::System);
+        assert!(fx4.contains(&SideEffect::SyncTheme(ThemeMode::System)));
         assert!(fx4.contains(&SideEffect::Persist));
     }
 
@@ -1656,5 +1744,147 @@ mod tests {
         engine.tick_with_lock(1601.0, 1.0, 0.0, false, false, today);
         assert!(!engine.away);
         assert!((engine.work_elapsed - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn phase_guards_prevent_double_click_corrupting_rounds() {
+        let mut engine = new_engine(1000.0);
+        let today = test_date();
+
+        // Double confirm_sit_down after valid stand must not trigger accidental undo
+        engine.start_standing(1000.0, today);
+        engine.tick(1030.0, 30.0, 0.0, false, today);
+        engine.tick(1060.0, 30.0, 0.0, false, today);
+        assert!(!engine.confirm_sit_down(1060.0, today).is_empty());
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(engine.confirm_sit_down(1060.1, today).is_empty());
+        assert_eq!(engine.store.days["2026-12-16"].rounds, 1);
+        assert_eq!(engine.store.days["2026-12-16"].stand_count, 1);
+
+        // Double start_standing must not increment rounds twice
+        assert!(!engine.start_standing(1100.0, today).is_empty());
+        assert!(engine.start_standing(1100.1, today).is_empty());
+        assert_eq!(engine.store.days["2026-12-16"].rounds, 2);
+
+        // extend_sitting must ignore Standing phase and non-finite inputs
+        assert!(engine.extend_sitting(5.0, true).is_empty());
+        assert_eq!(engine.phase, Phase::Standing);
+        engine.confirm_sit_down(1200.0, today);
+        assert!(engine.extend_sitting(f64::NAN, true).is_empty());
+        assert!(engine.extend_sitting(-5.0, true).is_empty());
+        assert!(engine.stand_more(5.0).is_empty());
+
+        // Sanitize NaN/Inf in update_settings
+        let mut bad = engine.store.settings.clone();
+        bad.work_minutes = f64::NAN;
+        bad.stand_minutes = f64::INFINITY;
+        bad.idle_pause_minutes = -10.0;
+        engine.update_settings(bad, 1200.0);
+        assert_eq!(engine.store.settings.work_minutes, 50.0);
+        assert_eq!(engine.store.settings.stand_minutes, 10.0);
+        assert_eq!(engine.store.settings.idle_pause_minutes, 1.0);
+    }
+
+    #[test]
+    fn reset_sitting_while_paused_resets_paused_remaining() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 50.0;
+        engine.work_elapsed = 40.0 * 60.0;
+
+        engine.toggle_pause();
+        assert_eq!(engine.phase, Phase::Paused);
+        engine.reset_sitting();
+        assert_eq!(engine.work_elapsed, 0.0);
+        assert!((engine.paused_remaining - 50.0 * 60.0).abs() < 0.01);
+
+        engine.toggle_pause();
+        assert_eq!(engine.phase, Phase::Working);
+        assert!((engine.work_elapsed - 0.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn midnight_rollover_and_subtick_flush_preserve_stand_invariants() {
+        let mut engine = new_engine(1000.0);
+        let day1 = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        let day2 = NaiveDate::from_ymd_opt(2026, 12, 17).unwrap();
+
+        engine.start_standing(1000.0, day1);
+        engine.tick(1030.0, 30.0, 0.0, false, day1);
+        engine.tick(1060.0, 30.0, 0.0, false, day1);
+        // Cross midnight at tick and finish on day2 (with 0.5s sub-tick delta)
+        engine.tick(1090.0, 30.0, 0.0, false, day2);
+        engine.tick(1120.0, 30.0, 0.0, false, day2);
+        engine.confirm_sit_down(1120.5, day2);
+
+        let rec1 = &engine.store.days["2026-12-16"];
+        assert_eq!(rec1.rounds, 1);
+        assert_eq!(rec1.stand_count, 1);
+        assert!((rec1.stand_max_seconds - 120.5).abs() < 0.01);
+        assert!(rec1.stand_seconds >= rec1.stand_max_seconds - 0.001);
+        assert!(!engine.store.days.contains_key("2026-12-17"));
+
+        // Short accidental stand across midnight rolls back day1 cleanly
+        engine.start_standing(2000.0, day1);
+        engine.tick(2008.0, 8.0, 0.0, false, day2);
+        engine.confirm_sit_down(2008.0, day2);
+        assert_eq!(engine.store.days["2026-12-16"].rounds, 1);
+    }
+
+    #[test]
+    fn dnd_from_prompted_resuming_in_fullscreen_stays_silent() {
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.work_minutes = 10.0;
+        engine.work_elapsed = 10.0 * 60.0;
+        engine.prompt_stand_up(1000.0);
+        assert_eq!(engine.phase, Phase::Prompted);
+
+        engine.suspend(1.0, 1000.0, test_date());
+        assert!(engine.store.suspend_from_prompted);
+
+        // Expire while fullscreen is active: no chime, no ShowPrompt, no toast
+        let fx = engine.tick(1061.0, 0.5, 0.0, true, test_date());
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(!engine.store.suspend_from_prompted);
+        assert!(!fx.contains(&SideEffect::ShowPrompt));
+        assert!(!fx.iter().any(|e| matches!(e, SideEffect::PlaySound(_))));
+        assert!(!fx.iter().any(|e| matches!(e, SideEffect::ShowToast(_))));
+
+        // Exiting fullscreen surfaces the reminder immediately
+        let fx_exit = engine.tick(1062.0, 1.0, 0.0, false, test_date());
+        assert_eq!(engine.phase, Phase::Prompted);
+        assert!(fx_exit.contains(&SideEffect::ShowPrompt));
+    }
+
+    #[test]
+    fn tray_start_work_completes_first_run_onboarding() {
+        let mut engine = AppEngine::new(PersistedStore::default(), 1000.0);
+        assert_eq!(engine.phase, Phase::Idle);
+        let fx = engine.begin_work();
+        assert!(engine.store.onboarding_completed);
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(fx.contains(&SideEffect::SyncMiniBar));
+        assert!(fx.contains(&SideEffect::Persist));
+    }
+
+    #[test]
+    fn pet_preset_selection_and_sanitization() {
+        let mut engine = new_engine(1000.0);
+        assert_eq!(engine.store.settings.pet_preset, "default");
+
+        let mut next = engine.store.settings.clone();
+        next.pet_preset = "usagi".into();
+        let fx = engine.update_settings(next, 1000.0);
+        assert_eq!(engine.store.settings.pet_preset, "usagi");
+        assert!(engine.store_dirty);
+        assert!(fx.contains(&SideEffect::Persist));
+
+        let mut invalid = engine.store.settings.clone();
+        invalid.pet_preset = "../../evil-preset".into();
+        engine.update_settings(invalid, 1010.0);
+        assert_eq!(engine.store.settings.pet_preset, "default");
+
+        for valid in ["hedgehog", "labubu", "miku", "paimon", "frieren"] {
+            assert_eq!(sanitize_pet_preset(valid), valid);
+        }
     }
 }

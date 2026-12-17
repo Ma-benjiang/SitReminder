@@ -2,7 +2,7 @@ use crate::i18n;
 use crate::model::{Phase, ThemeMode, UiSnapshot};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
 #[derive(Default)]
@@ -371,16 +371,6 @@ pub fn setup_tray(
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| {
             on_menu_action(app, event.id().as_ref());
-        })
-        .on_tray_icon_event(|_tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                // Menu opens automatically via show_menu_on_left_click(true)
-            }
         });
 
     #[cfg(target_os = "windows")]

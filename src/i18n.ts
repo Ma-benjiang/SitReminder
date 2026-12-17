@@ -18,20 +18,10 @@ export interface Messages {
     dueSit: string;
     standing: string;
     dnd: string;
-    standUpTooltip: (shortcut: string) => string;
-    pauseTooltip: string;
-    resumeTooltip: string;
-    sitDownButton: string;
-    sitDownTooltip: (shortcut: string) => string;
-    resumeDndTooltip: string;
-    startTooltip: string;
     menuTooltip: string;
     petTooltip: (summary: string, shortcut: string) => string;
   };
   prompt: {
-    eyebrowLive: string;
-    eyebrowPreview: string;
-    satBadge: (clock: string) => string;
     previewBadge: string;
     title: string;
     subtitleLive: string;
@@ -39,13 +29,10 @@ export interface Messages {
     subtitlePreviewWin: string;
     autoDeferHint: string;
     quietOneHour: string;
-    previewHint: string;
     dismissTooltip: string;
     standNow: string;
     deferFive: string;
     closePreview: string;
-    sitEyebrow: string;
-    stoodBadge: (clock: string) => string;
     sitTitle: string;
     sitSubtitle: string;
     sitNow: string;
@@ -53,7 +40,6 @@ export interface Messages {
     sitAutoHideHint: string;
   };
   stats: {
-    eyebrow: string;
     title: string;
     openSettings: string;
     actionStand: string;
@@ -62,6 +48,8 @@ export interface Messages {
     actionStart: string;
     actionPauseTooltip: string;
     actionResumeTimerTooltip: string;
+    todayStandRatio: (pct: number) => string;
+    todayNoActivity: string;
     kpiRounds: string;
     kpiRoundsUnit: string;
     kpiStand: string;
@@ -81,11 +69,12 @@ export interface Messages {
     footer: (rounds: number, standText: string, activeDays30: number) => string;
   };
   settings: {
-    eyebrow: string;
     title: string;
     openStats: string;
-    openOnboarding: string;
-    subtitle: string;
+    sectionRhythm: string;
+    sectionReminders: string;
+    sectionPet: string;
+    sectionGeneral: string;
     workMinutesLabel: string;
     standMinutesLabel: string;
     idleMinutesLabel: string;
@@ -114,18 +103,18 @@ export interface Messages {
     petEdgeAutoHideLabel: string;
     petEdgeAutoHideDesc: string;
     petSpriteLabel: string;
-    petSpriteDefaultName: string;
     petSpriteCustomName: string;
+    petPickerAria: string;
     petSpriteHint: string;
+    petCustomSlot: string;
     petImportButton: string;
+    petReplaceButton: string;
     petResetButton: string;
-    petImportError: string;
     autostartLabel: string;
     shortcutLabel: string;
     shortcutConflict: string;
     shortcutConflictTooltip: string;
     previewButton: string;
-    footer: (rounds: number, standText: string) => string;
   };
   onboarding: {
     stepLabel: (step: number, total: number) => string;
@@ -153,6 +142,47 @@ export interface Messages {
     startNow: string;
     doneRevisit: string;
     backToMain: string;
+  };
+  customPet: {
+    title: string;
+    closeAria: string;
+    tabImport: string;
+    tabGuide: string;
+    dropTitle: string;
+    dropSubtitle: string;
+    changeFile: string;
+    currentActiveBadge: string;
+    bgTransparent: string;
+    bgMagentaKeyed: string;
+    bgOpaque: string;
+    modeAnimation: string;
+    modeGrid: string;
+    gridHint: string;
+    rows: { short: string; desc: string }[];
+    statusPass: string;
+    errInvalidFile: string;
+    errTooSmall: string;
+    errEmptyImage: string;
+    warnAspect: (ratioText: string) => string;
+    warnOpaque: string;
+    warnEmptyRows: (count: number) => string;
+    needHelpLink: string;
+    guideSteps: string[];
+    promptHeader: string;
+    promptLangZh: string;
+    promptLangEn: string;
+    copyPrompt: string;
+    copiedPrompt: string;
+    rowLegendTitle: string;
+    aiPromptZh: string;
+    aiPromptEn: string;
+    specNote: string;
+    removeCustom: string;
+    cancel: string;
+    apply: string;
+    applying: string;
+    saveError: string;
+    goToImport: string;
   };
 }
 
@@ -217,13 +247,6 @@ const MESSAGES: Record<Language, Messages> = {
       dueSit: "该坐了",
       standing: "站立",
       dnd: "免打扰",
-      standUpTooltip: (sc) => `我站起来了（${sc}）`,
-      pauseTooltip: "暂停计时",
-      resumeTooltip: "继续计时",
-      sitDownButton: "坐下了",
-      sitDownTooltip: (sc) => `确认坐下，开启下一轮（${sc}）`,
-      resumeDndTooltip: "结束免打扰并恢复提醒",
-      startTooltip: "开始计时",
       menuTooltip: "打开菜单",
       petTooltip: (summary, sc) =>
         summary
@@ -231,9 +254,6 @@ const MESSAGES: Record<Language, Messages> = {
           : "拖动可贴边吸附，右键打开菜单",
     },
     prompt: {
-      eyebrowLive: "站立提醒",
-      eyebrowPreview: "效果预览",
-      satBadge: (clock) => `已坐 ${clock}`,
       previewBadge: "预览",
       title: "该站起来了",
       subtitleLive: "站着继续办公，让身体换个姿势",
@@ -241,13 +261,10 @@ const MESSAGES: Record<Language, Messages> = {
       subtitlePreviewWin: "到点时在右下角轻柔提醒 · 仅预览",
       autoDeferHint: "90 秒无操作自动顺延 5 分钟",
       quietOneHour: "免打扰 1h",
-      previewHint: "预览模式不会改动当前计时与统计",
       dismissTooltip: "关闭并顺延 5 分钟",
       standNow: "我站起来了",
       deferFive: "再坐 5 分",
       closePreview: "关闭",
-      sitEyebrow: "站立达标",
-      stoodBadge: (clock) => `已站 ${clock}`,
       sitTitle: "可以坐下了",
       sitSubtitle: "站立目标已达成，坐下开启下一轮",
       sitNow: "我已坐下",
@@ -255,7 +272,6 @@ const MESSAGES: Record<Language, Messages> = {
       sitAutoHideHint: "90 秒无操作自动收起，15 分钟后轻提醒",
     },
     stats: {
-      eyebrow: "数据复盘",
       title: "久坐与站立统计",
       openSettings: "设置",
       actionStand: "站立",
@@ -264,11 +280,13 @@ const MESSAGES: Record<Language, Messages> = {
       actionStart: "开始",
       actionPauseTooltip: "暂停计时",
       actionResumeTimerTooltip: "继续计时",
-      kpiRounds: "今日站立次数",
+      todayStandRatio: (pct) => `站坐比 ${pct}%`,
+      todayNoActivity: "开始计时后显示站坐比例",
+      kpiRounds: "站立次数",
       kpiRoundsUnit: "次",
       kpiStand: "今日站立",
       kpiSit: "今日就坐",
-      kpiAvg: "平均每次站立",
+      kpiAvg: "平均站立",
       chartTitle: "近 7 天站立时长",
       chartSummary: (rounds, standText) => `近 7 天 ${rounds} 次 · 共 ${standText}`,
       chartHover: (dayLabel, standText, sitText) =>
@@ -285,11 +303,12 @@ const MESSAGES: Record<Language, Messages> = {
         `累计：站立 ${rounds} 次 · 共 ${standText} · 近 30 天活跃 ${activeDays30} 天`,
     },
     settings: {
-      eyebrow: "偏好配置",
       title: "提醒与外观设置",
       openStats: "统计",
-      openOnboarding: "使用引导",
-      subtitle: "坐满一轮后起身站立办公；界面始终显示已坐时长，修改即时生效。",
+      sectionRhythm: "工作节律",
+      sectionReminders: "提醒方式",
+      sectionPet: "桌面桌宠",
+      sectionGeneral: "通用与外观",
       workMinutesLabel: "久坐提醒间隔",
       standMinutesLabel: "站立目标时长",
       idleMinutesLabel: "离开座位判定",
@@ -318,18 +337,18 @@ const MESSAGES: Record<Language, Messages> = {
       petEdgeAutoHideLabel: "屏幕边缘自动隐藏",
       petEdgeAutoHideDesc: "贴靠屏幕左右边后仅露出半身，鼠标移到边缘时平滑探出",
       petSpriteLabel: "桌宠形象",
-      petSpriteDefaultName: "Linear 极简小助手",
       petSpriteCustomName: "自定义 8×7 精灵图",
-      petSpriteHint: "支持 8×7 网格 PNG / JPG（自动抠除 #ff00ff 品红背景）",
-      petImportButton: "导入精灵图",
+      petPickerAria: "选择桌宠形象",
+      petSpriteHint: "选择内置形象，或导入自定义 8×7 动作图",
+      petCustomSlot: "自定义",
+      petImportButton: "导入",
+      petReplaceButton: "更换",
       petResetButton: "恢复默认",
-      petImportError: "未能导入该图片，请确认是有效的 8×7 精灵图（至少 64×64）。",
       autostartLabel: "开机自动启动",
       shortcutLabel: "站立 / 坐下快捷键",
       shortcutConflict: "已被占用",
       shortcutConflictTooltip: "当前全局快捷键可能被其他应用占用",
       previewButton: "预览站立提醒",
-      footer: (rounds, standText) => `累计：站立 ${rounds} 次 · 共 ${standText}`,
     },
     onboarding: {
       stepLabel: (step, total) => `第 ${step} / ${total} 步`,
@@ -374,6 +393,96 @@ const MESSAGES: Record<Language, Messages> = {
       doneRevisit: "完成",
       backToMain: "返回",
     },
+    customPet: {
+      title: "自定义 8×7 桌宠",
+      closeAria: "关闭弹窗",
+      tabImport: "导入与预览",
+      tabGuide: "AI 制作指南",
+      dropTitle: "点击选择或拖入 8×7 动作图",
+      dropSubtitle: "支持 PNG / WebP / JPG · 透明底或品红底 (#FF00FF) 自动抠图",
+      changeFile: "重选图片",
+      currentActiveBadge: "当前使用中",
+      bgTransparent: "透明背景",
+      bgMagentaKeyed: "已自动抠除品红底",
+      bgOpaque: "不透明背景",
+      modeAnimation: "动画预览",
+      modeGrid: "8×7 网格",
+      gridHint: "检查每个动作是否完整落在单格内，避免跨格裁切",
+      rows: [
+        { short: "1 待机", desc: "未开始计时 / 静态呼吸" },
+        { short: "2 站立", desc: "站立办公中" },
+        { short: "3 达标", desc: "站满目标，可坐下" },
+        { short: "4 休息", desc: "离开座位 / 暂停 / 免打扰" },
+        { short: "5 办公", desc: "就坐专注计时中" },
+        { short: "6 提醒", desc: "坐满提醒起身" },
+        { short: "7 拖拽", desc: "拖动桌宠位置时" },
+      ],
+      statusPass: "校验通过 · 比例符合 8:7，7 行动作完整，可直接启用",
+      errInvalidFile: "无法读取该文件，请选择有效的 PNG、WebP 或 JPG 图片。",
+      errTooSmall: "图片尺寸过小（至少需要 64×56 像素），无法切分为 8×7 动作帧。",
+      errEmptyImage: "未检测到有效不透明画面，请确认图片不是空白透明图。",
+      warnAspect: (ratioText) =>
+        `图片比例为 ${ratioText}，标准 8×7 动作图接近 8:7（约 1.14:1）；请切换下方「8×7 网格」确认未被裁切。`,
+      warnOpaque:
+        "未检测到透明通道或品红 (#FF00FF) 背景，桌宠周围可能出现方形底色。",
+      warnEmptyRows: (count) =>
+        `仅检测到 ${count} / 7 行有效画面，空白状态行会显示为空，请确认动作完整。`,
+      needHelpLink: "还没有 8×7 动作图？查看 AI 生成提示词",
+      guideSteps: [
+        "准备一张清晰的角色正面全身参考图，风格与配色越简洁越容易生成一致的动作序列。",
+        "复制下方提示词，连同参考图一起发给任意支持生图的 AI 工具（如 ChatGPT、Gemini、即梦或豆包）。",
+        "将生成的图片保存到本地后切回「导入与预览」拖入窗口，核对 8×7 网格与动画效果即可启用。",
+      ],
+      promptHeader: "通用 AI 生成提示词",
+      promptLangZh: "中文",
+      promptLangEn: "EN",
+      copyPrompt: "复制提示词",
+      copiedPrompt: "已复制",
+      rowLegendTitle: "7 行状态动作对照",
+      aiPromptZh: `请基于我提供的角色参考图，生成一张严格的「8 列 × 7 行」2D 桌面宠物动作精灵图（Sprite Sheet）：
+
+1. 画幅与网格规范：
+- 整体画幅严格为 8:7 比例（推荐 2048×1792 或 1024×896 像素），共 56 个大小完全相等的 1:1 正方形单元格（8 列 × 7 行）。
+- 绝对不要画网格线、边框、序号、文字标签或水印。
+- 角色在所有 56 格中保持相同的画风、轮廓粗细与身体比例，居中对齐，四周留出约 12% 安全留白，动作肢体严禁超出所在格子边界。
+
+2. 背景规范（非常重要）：
+- 统一使用纯平、无任何阴影/渐变/光晕的品红纯色背景（#FF00FF）或纯透明 PNG 背景；角色边缘保持干净锐利，避免紫粉色反光溢色。
+
+3. 7 行循环动画序列（每行从左到右为 8 帧无缝循环）：
+- 第 1 行（待机呼吸）：安静站姿，微微起伏与眨眼。
+- 第 2 行（站立活力）：站立办公时的轻快晃动或伸展动作。
+- 第 3 行（开心达标）：完成目标时挥手、比耶或轻跳欢呼。
+- 第 4 行（休息打盹）：闭眼打瞌睡、伸懒腰或安静歇息。
+- 第 5 行（专心办公）：认真看屏幕、轻微敲击或忙碌工作的姿态。
+- 第 6 行（起身提醒）：主动招手、举牌或轻跳提醒“该起来活动啦”。
+- 第 7 行（被拎起拖拽）：双脚悬空、四肢轻晃或好奇张望的可爱姿态。`,
+      aiPromptEn: `Generate a strict 8-column × 7-row 2D desktop pet sprite sheet based on the attached character reference image:
+
+1. Canvas & Grid Rules:
+- Exact 8:7 aspect ratio (e.g., 2048×1792 or 1024×896 px) divided into 56 uniform 1:1 square cells (8 columns × 7 rows).
+- Do NOT draw any grid lines, borders, frame numbers, text labels, or watermarks.
+- Keep identical character proportions, line weight, and scale centered inside every cell with ~12% safe margin; no limb or prop may cross into neighboring cells.
+
+2. Background Rule (Critical):
+- Use a completely flat, solid magenta chroma-key background (#FF00FF) or clean transparent PNG — zero floor shadows, zero gradients, zero pink edge glow.
+
+3. 7-Row Looping Animations (8 frames left-to-right per row):
+- Row 1 (Idle): Calm resting stance with subtle breathing and blinking.
+- Row 2 (Standing): Upbeat standing posture with gentle bounce or stretch.
+- Row 3 (Goal Reached): Happy celebration wave or cheer when stand goal completes.
+- Row 4 (Resting / Away): Sleepy dozing, yawning, or quiet resting pose.
+- Row 5 (Working / Sitting): Focused typing/reading rhythm while working at desk.
+- Row 6 (Stand-Up Alert): Energetic waving, pointing, or hopping to remind the user to stand up.
+- Row 7 (Dragging): Cute dangling or surprised wiggle pose while picked up.`,
+      specNote: "规范：8 列 × 7 行 · 建议 1024×896",
+      removeCustom: "恢复内置形象",
+      cancel: "取消",
+      apply: "确认启用",
+      applying: "正在保存…",
+      saveError: "保存自定义桌宠失败，请重试。",
+      goToImport: "去导入图片",
+    },
   },
   en: {
     loadingStats: "Loading analytics…",
@@ -393,13 +502,6 @@ const MESSAGES: Record<Language, Messages> = {
       dueSit: "Sit",
       standing: "Stood",
       dnd: "Quiet",
-      standUpTooltip: (sc) => `Start standing (${sc})`,
-      pauseTooltip: "Pause timer",
-      resumeTooltip: "Resume timer",
-      sitDownButton: "Sit down",
-      sitDownTooltip: (sc) => `Confirm seated & start next round (${sc})`,
-      resumeDndTooltip: "End quiet mode & resume reminders",
-      startTooltip: "Start timer",
       menuTooltip: "Open menu",
       petTooltip: (summary, sc) =>
         summary
@@ -407,9 +509,6 @@ const MESSAGES: Record<Language, Messages> = {
           : "Drag to edge to auto-hide, right-click for menu",
     },
     prompt: {
-      eyebrowLive: "STAND REMINDER",
-      eyebrowPreview: "PREVIEW",
-      satBadge: (clock) => `Sat ${clock}`,
       previewBadge: "Preview",
       title: "Time to stand up",
       subtitleLive: "Stand and stretch while you work",
@@ -417,13 +516,10 @@ const MESSAGES: Record<Language, Messages> = {
       subtitlePreviewWin: "Preview of your bottom-right reminder",
       autoDeferHint: "Auto-defers 5m if ignored 90s",
       quietOneHour: "Quiet 1h",
-      previewHint: "Preview does not alter timers or stats",
       dismissTooltip: "Dismiss & defer 5 min",
       standNow: "Stand up",
       deferFive: "+5 min",
       closePreview: "Close",
-      sitEyebrow: "GOAL REACHED",
-      stoodBadge: (clock) => `Stood ${clock}`,
       sitTitle: "Ready to sit down",
       sitSubtitle: "Goal reached — ready to sit back down",
       sitNow: "Sit down",
@@ -431,19 +527,20 @@ const MESSAGES: Record<Language, Messages> = {
       sitAutoHideHint: "Auto-hides in 90s; gentle nudge in 15m",
     },
     stats: {
-      eyebrow: "ANALYTICS",
       title: "Sitting & Standing Stats",
-      openSettings: "Settings",
+      openSettings: "Preferences",
       actionStand: "Stand",
       actionSit: "Sit down",
       actionResume: "Resume",
       actionStart: "Start",
       actionPauseTooltip: "Pause timer",
       actionResumeTimerTooltip: "Resume timer",
-      kpiRounds: "Today's stands",
+      todayStandRatio: (pct) => `${pct}% standing`,
+      todayNoActivity: "Balance appears once today's activity starts",
+      kpiRounds: "Stands",
       kpiRoundsUnit: "",
-      kpiStand: "Stood today",
-      kpiSit: "Sat today",
+      kpiStand: "Stood",
+      kpiSit: "Sat",
       kpiAvg: "Avg. stand",
       chartTitle: "Last 7 Days Standing",
       chartSummary: (rounds, standText) =>
@@ -462,12 +559,12 @@ const MESSAGES: Record<Language, Messages> = {
         `Lifetime: ${rounds} ${rounds === 1 ? "stand" : "stands"} · ${standText} · ${activeDays30} active ${activeDays30 === 1 ? "day" : "days"} (30d)`,
     },
     settings: {
-      eyebrow: "PREFERENCES",
       title: "Reminders & Appearance",
       openStats: "Analytics",
-      openOnboarding: "Guide",
-      subtitle:
-        "Alternate sitting and standing rounds. Shows elapsed time without countdown anxiety; changes apply immediately.",
+      sectionRhythm: "RHYTHM",
+      sectionReminders: "REMINDERS",
+      sectionPet: "DESKTOP PET",
+      sectionGeneral: "GENERAL",
       workMinutesLabel: "Sitting interval",
       standMinutesLabel: "Standing goal",
       idleMinutesLabel: "Away threshold",
@@ -499,20 +596,20 @@ const MESSAGES: Record<Language, Messages> = {
       petEdgeAutoHideLabel: "Auto-hide at screen edge",
       petEdgeAutoHideDesc: "Tucks into left/right edge when idle and glides out on hover",
       petSpriteLabel: "Pet sprite",
-      petSpriteDefaultName: "Linear Companion Bot",
       petSpriteCustomName: "Custom 8×7 sprite",
-      petSpriteHint: "Supports 8×7 grid PNG / JPG (auto chroma-keys #ff00ff)",
-      petImportButton: "Import sprite",
+      petPickerAria: "Choose desktop pet",
+      petSpriteHint:
+        "Pick a built-in companion or import a custom 8×7 sprite sheet",
+      petCustomSlot: "Custom",
+      petImportButton: "Import",
+      petReplaceButton: "Replace",
       petResetButton: "Reset",
-      petImportError: "Couldn't import image. Please choose a valid 8×7 sprite image (min 64×64).",
       autostartLabel: "Launch at login",
       shortcutLabel: "Stand / sit shortcut",
       shortcutConflict: "Conflict",
       shortcutConflictTooltip:
         "Global shortcut registration failed; may be used by another app",
       previewButton: "Preview reminder",
-      footer: (rounds, standText) =>
-        `Lifetime: ${rounds} ${rounds === 1 ? "stand" : "stands"} · ${standText}`,
     },
     onboarding: {
       stepLabel: (step, total) => `STEP ${step} OF ${total}`,
@@ -559,6 +656,101 @@ const MESSAGES: Record<Language, Messages> = {
       startNow: "Start tracking",
       doneRevisit: "Done",
       backToMain: "Back",
+    },
+    customPet: {
+      title: "Custom 8×7 Pet",
+      closeAria: "Close dialog",
+      tabImport: "Import & Preview",
+      tabGuide: "AI Prompt Guide",
+      dropTitle: "Click or drop an 8×7 sprite sheet",
+      dropSubtitle:
+        "PNG, WebP, or JPG · Transparent or #FF00FF magenta background auto-keyed",
+      changeFile: "Choose another",
+      currentActiveBadge: "Currently active",
+      bgTransparent: "Transparent",
+      bgMagentaKeyed: "Magenta auto-keyed",
+      bgOpaque: "Opaque background",
+      modeAnimation: "Animation",
+      modeGrid: "8×7 Grid",
+      gridHint:
+        "Verify each frame sits cleanly inside its 8×7 cell without clipping",
+      rows: [
+        { short: "1 Idle", desc: "Not started / gentle breathing" },
+        { short: "2 Standing", desc: "Working while standing" },
+        { short: "3 Goal", desc: "Stand goal reached, ready to sit" },
+        { short: "4 Resting", desc: "Away, paused, or quiet mode" },
+        { short: "5 Working", desc: "Focused sitting session" },
+        { short: "6 Remind", desc: "Time to stand up alert" },
+        { short: "7 Dragging", desc: "While dragging pet" },
+      ],
+      statusPass: "Ready · 8:7 aspect verified and all 7 rows detected",
+      errInvalidFile:
+        "Unable to decode this file. Please choose a valid PNG, WebP, or JPG image.",
+      errTooSmall:
+        "Image is too small (minimum 64×56 px) to slice into an 8×7 grid.",
+      errEmptyImage:
+        "No visible pixels detected. Please check that the image is not blank.",
+      warnAspect: (ratioText) =>
+        `Aspect ratio is ${ratioText} (standard 8×7 is ~1.14:1). Check "8×7 Grid" above to verify frames aren't clipped.`,
+      warnOpaque:
+        "No alpha transparency or #FF00FF magenta key detected — cells may show a solid box.",
+      warnEmptyRows: (count) =>
+        `Only ${count} of 7 rows contain visible frames — empty rows will appear blank.`,
+      needHelpLink: "Need an 8×7 sheet? View AI prompt guide",
+      guideSteps: [
+        "Prepare a clear front-facing character reference image. Cleaner outfits and silhouettes yield more consistent motion frames.",
+        "Copy the universal prompt below and send it along with your reference to any image-generation AI tool.",
+        "Download the generated sheet, switch back to \"Import & Preview\" to drop it in, inspect the 8×7 grid, and apply.",
+      ],
+      promptHeader: "Universal AI Generation Prompt",
+      promptLangZh: "中文",
+      promptLangEn: "EN",
+      copyPrompt: "Copy prompt",
+      copiedPrompt: "Copied",
+      rowLegendTitle: "7-Row State Mapping",
+      aiPromptZh: `请基于我提供的角色参考图，生成一张严格的「8 列 × 7 行」2D 桌面宠物动作精灵图（Sprite Sheet）：
+
+1. 画幅与网格规范：
+- 整体画幅严格为 8:7 比例（推荐 2048×1792 或 1024×896 像素），共 56 个大小完全相等的 1:1 正方形单元格（8 列 × 7 行）。
+- 绝对不要画网格线、边框、序号、文字标签或水印。
+- 角色在所有 56 格中保持相同的画风、轮廓粗细与身体比例，居中对齐，四周留出约 12% 安全留白，动作肢体严禁超出所在格子边界。
+
+2. 背景规范（非常重要）：
+- 统一使用纯平、无任何阴影/渐变/光晕的品红纯色背景（#FF00FF）或纯透明 PNG 背景；角色边缘保持干净锐利，避免紫粉色反光溢色。
+
+3. 7 行循环动画序列（每行从左到右为 8 帧无缝循环）：
+- 第 1 行（待机呼吸）：安静站姿，微微起伏与眨眼。
+- 第 2 行（站立活力）：站立办公时的轻快晃动或伸展动作。
+- 第 3 行（开心达标）：完成目标时挥手、比耶或轻跳欢呼。
+- 第 4 行（休息打盹）：闭眼打瞌睡、伸懒腰或安静歇息。
+- 第 5 行（专心办公）：认真看屏幕、轻微敲击或忙碌工作的姿态。
+- 第 6 行（起身提醒）：主动招手、举牌或轻跳提醒“该起来活动啦”。
+- 第 7 行（被拎起拖拽）：双脚悬空、四肢轻晃或好奇张望的可爱姿态。`,
+      aiPromptEn: `Generate a strict 8-column × 7-row 2D desktop pet sprite sheet based on the attached character reference image:
+
+1. Canvas & Grid Rules:
+- Exact 8:7 aspect ratio (e.g., 2048×1792 or 1024×896 px) divided into 56 uniform 1:1 square cells (8 columns × 7 rows).
+- Do NOT draw any grid lines, borders, frame numbers, text labels, or watermarks.
+- Keep identical character proportions, line weight, and scale centered inside every cell with ~12% safe margin; no limb or prop may cross into neighboring cells.
+
+2. Background Rule (Critical):
+- Use a completely flat, solid magenta chroma-key background (#FF00FF) or clean transparent PNG — zero floor shadows, zero gradients, zero pink edge glow.
+
+3. 7-Row Looping Animations (8 frames left-to-right per row):
+- Row 1 (Idle): Calm resting stance with subtle breathing and blinking.
+- Row 2 (Standing): Upbeat standing posture with gentle bounce or stretch.
+- Row 3 (Goal Reached): Happy celebration wave or cheer when stand goal completes.
+- Row 4 (Resting / Away): Sleepy dozing, yawning, or quiet resting pose.
+- Row 5 (Working / Sitting): Focused typing/reading rhythm while working at desk.
+- Row 6 (Stand-Up Alert): Energetic waving, pointing, or hopping to remind the user to stand up.
+- Row 7 (Dragging): Cute dangling or surprised wiggle pose while picked up.`,
+      specNote: "Spec: 8×7 grid · 1024×896 recommended",
+      removeCustom: "Remove custom",
+      cancel: "Cancel",
+      apply: "Apply sprite",
+      applying: "Saving…",
+      saveError: "Failed to save custom pet sprite. Please try again.",
+      goToImport: "Go to import",
     },
   },
 };

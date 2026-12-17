@@ -157,7 +157,7 @@ export function StepperRow({
         alignItems: "center",
         justifyContent: "space-between",
         gap: 12,
-        padding: "7px 14px",
+        padding: "9px 14px",
       }}
     >
       <div style={{ minWidth: 0 }}>
@@ -191,6 +191,7 @@ export function StepperRow({
       >
         <button
           type="button"
+          tabIndex={-1}
           className="stepper-btn"
           disabled={!canDec}
           onPointerDown={startRepeat(-1)}
@@ -219,6 +220,7 @@ export function StepperRow({
 
         <button
           type="button"
+          tabIndex={-1}
           className="stepper-btn"
           disabled={!canInc}
           onPointerDown={startRepeat(1)}
@@ -272,7 +274,8 @@ export function SegmentedRow<T extends string>({
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        padding: "7px 14px",
+        gap: 12,
+        padding: "9px 14px",
       }}
     >
       <span style={{ fontSize: 13, color: "var(--ink)" }}>{label}</span>
@@ -281,15 +284,7 @@ export function SegmentedRow<T extends string>({
         role="radiogroup"
         aria-label={label}
         onKeyDown={handleGroupKeyDown}
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 2,
-          padding: 2,
-          borderRadius: "var(--rounded-md)",
-          background: "var(--surface-2)",
-          border: "1px solid var(--hairline)",
-        }}
+        className="segmented-control"
       >
         {options.map((opt, idx) => {
           const active = value === opt.id;
@@ -319,11 +314,13 @@ export function SegmentedRow<T extends string>({
 export function ToggleRow({
   label,
   description,
+  leading,
   checked,
   onChange,
 }: {
   label: string;
   description?: string;
+  leading?: ReactNode;
   checked: boolean;
   onChange: (next: boolean) => void;
 }) {
@@ -340,26 +337,36 @@ export function ToggleRow({
         alignItems: "center",
         justifyContent: "space-between",
         gap: 12,
-        padding: description ? "7px 14px" : "8px 14px",
+        padding: description ? "9px 14px" : "10px 14px",
         textAlign: "left",
       }}
     >
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.3 }}>
-          {label}
-        </div>
-        {description && (
-          <div
-            style={{
-              marginTop: 2,
-              fontSize: 11,
-              color: "var(--ink-subtle)",
-              lineHeight: 1.35,
-            }}
-          >
-            {description}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          minWidth: 0,
+        }}
+      >
+        {leading}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.3 }}>
+            {label}
           </div>
-        )}
+          {description && (
+            <div
+              style={{
+                marginTop: 2,
+                fontSize: 11,
+                color: "var(--ink-subtle)",
+                lineHeight: 1.35,
+              }}
+            >
+              {description}
+            </div>
+          )}
+        </div>
       </div>
 
       <span

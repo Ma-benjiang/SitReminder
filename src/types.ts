@@ -9,6 +9,14 @@ export type Phase =
 export type ThemeMode = "system" | "dark" | "light";
 export type Language = "zh" | "en";
 export type PetDockEdge = "none" | "left" | "right";
+export type PetPresetId =
+  | "default"
+  | "usagi"
+  | "hedgehog"
+  | "labubu"
+  | "miku"
+  | "paimon"
+  | "frieren";
 
 export interface PetDockState {
   edge: PetDockEdge;
@@ -25,6 +33,7 @@ export interface SettingsData {
   playSound: boolean;
   showMiniBar: boolean;
   petEdgeAutoHide: boolean;
+  petPreset: string;
   useCustomPet: boolean;
   useNotification: boolean;
   theme: ThemeMode;

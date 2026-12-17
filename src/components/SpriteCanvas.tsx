@@ -107,44 +107,39 @@ export function SpriteCanvas({
       return;
     }
 
-    let rafId = 0;
-    let lastTs = performance.now();
-    let accMs = 0;
+    let intervalId: number | null = null;
     let frame = 0;
-    const frameDurationMs = 1000 / fps;
+    const frameDurationMs = Math.max(16, Math.round(1000 / fps));
 
     drawFrame(0);
 
-    const step = (now: number) => {
+    const tick = () => {
       if (document.hidden) {
-        rafId = 0;
+        stopLoop();
         return;
       }
-      const delta = Math.min(250, Math.max(0, now - lastTs));
-      lastTs = now;
-      accMs += delta;
-      if (accMs >= frameDurationMs) {
-        const advance = Math.floor(accMs / frameDurationMs);
-        accMs %= frameDurationMs;
-        frame = (frame + advance) % GRID_COLS;
-        drawFrame(frame);
-      }
-      rafId = requestAnimationFrame(step);
+      frame = (frame + 1) % GRID_COLS;
+      drawFrame(frame);
     };
 
     const startLoop = () => {
-      if (!rafId && !document.hidden) {
-        lastTs = performance.now();
-        rafId = requestAnimationFrame(step);
+      if (intervalId === null && !document.hidden) {
+        intervalId = window.setInterval(tick, frameDurationMs);
+      }
+    };
+
+    const stopLoop = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
       }
     };
 
     const onVisibility = () => {
       if (!document.hidden) {
         startLoop();
-      } else if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
+      } else {
+        stopLoop();
       }
     };
 
@@ -153,7 +148,7 @@ export function SpriteCanvas({
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
-      if (rafId) cancelAnimationFrame(rafId);
+      stopLoop();
     };
   }, [sheet, row, fps, size, flipX, paused, dpr, reducedMotion]);
 

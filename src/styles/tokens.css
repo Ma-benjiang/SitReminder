@@ -28,14 +28,12 @@
   --semantic-success: #27a644;
   --semantic-success-hover: #2fb94e;
   --semantic-success-active: #21913b;
+  --warning: #d99b43;
+  --warning-bg: rgba(217, 155, 67, 0.12);
+  --warning-border: rgba(217, 155, 67, 0.28);
 
   --chart-track: rgba(255, 255, 255, 0.025);
   --top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-  --overlay-bg: #141516;
-  --overlay-card-bg: #0f1011;
-  --overlay-border: #2c2f36;
-  --overlay-border-strong: #3e4049;
-  --overlay-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.065);
   --glass-surface-bg: #121316;
   --glass-surface-border: #2c2f36;
   --glass-surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -59,6 +57,17 @@
   --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.36);
   --segment-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05),
     0 1px 2px rgba(0, 0, 0, 0.24);
+  --modal-backdrop: rgba(1, 1, 2, 0.72);
+  --modal-shadow: 0 18px 48px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --checker-a: #14161a;
+  --checker-b: #1c1f25;
+  --grid-overlay-line: rgba(130, 143, 255, 0.44);
+  --success-bg: rgba(39, 166, 68, 0.12);
+  --success-border: rgba(39, 166, 68, 0.3);
+  --danger: #e5534b;
+  --danger-bg: rgba(229, 83, 75, 0.12);
+  --danger-border: rgba(229, 83, 75, 0.3);
 
   --rounded-xs: 4px;
   --rounded-sm: 6px;
@@ -67,6 +76,10 @@
   --rounded-pill: 9999px;
   --overlay-radius-prompt: 18px;
   --overlay-radius-toast: 16px;
+  --page-x: 20px;
+  --section-gap: 14px;
+  --ratio-track: rgba(255, 255, 255, 0.065);
+  --ratio-sit: rgba(255, 255, 255, 0.22);
 
   /* Linear Motion Physics */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -149,15 +162,12 @@ html.platform-windows:not([data-theme="light"]) {
   --semantic-success: #22963d;
   --semantic-success-hover: #1c8334;
   --semantic-success-active: #18722d;
+  --warning: #b36b11;
+  --warning-bg: rgba(179, 107, 17, 0.08);
+  --warning-border: rgba(179, 107, 17, 0.24);
 
   --chart-track: rgba(17, 19, 24, 0.035);
   --top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --overlay-bg: #ffffff;
-  --overlay-card-bg: #ffffff;
-  --overlay-border: #c5ccd8;
-  --overlay-border-strong: #9ea8b8;
-  --overlay-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 0 0 1px rgba(17, 19, 24, 0.035);
   --glass-surface-bg: #ffffff;
   --glass-surface-border: #d4dae4;
   --glass-surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
@@ -180,6 +190,19 @@ html.platform-windows:not([data-theme="light"]) {
     0 2px 6px rgba(17, 19, 24, 0.11);
   --toggle-thumb-shadow: 0 1px 2px rgba(17, 19, 24, 0.18);
   --segment-active-shadow: 0 1px 2px rgba(17, 19, 24, 0.08);
+  --ratio-track: rgba(17, 19, 24, 0.065);
+  --ratio-sit: rgba(17, 19, 24, 0.18);
+  --modal-backdrop: rgba(17, 19, 24, 0.34);
+  --modal-shadow: 0 18px 44px rgba(17, 19, 24, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --checker-a: #f3f4f7;
+  --checker-b: #e6e9ef;
+  --grid-overlay-line: rgba(94, 106, 210, 0.4);
+  --success-bg: rgba(34, 150, 61, 0.08);
+  --success-border: rgba(34, 150, 61, 0.25);
+  --danger: #cf222e;
+  --danger-bg: rgba(207, 34, 46, 0.08);
+  --danger-border: rgba(207, 34, 46, 0.24);
 }
 
 html.platform-macos[data-theme="light"] {
