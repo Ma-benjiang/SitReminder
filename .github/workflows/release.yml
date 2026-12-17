@@ -55,7 +55,7 @@ jobs:
           - **7 Built-in Interactive Desktop Pets** + Custom **8×7 Sprite Sheet** import with live animation/grid preview, validation, and universal AI prompt guide.
           - **Native Overlays**: macOS Liquid Glass top-right banner (`18px`) + Windows 10/11 DWM rounded bottom-right banner (`8px`), hover-to-pause auto-defer, and fullscreen silencing.
           - **Smart Idle / Lock / Sleep Detection**: Automatic freeze when away or locked (`IOKit` / `CGSession` on macOS, `GetLastInputInfo` / secure desktop on Windows) and sleep skip (`> 30s`).
-          - **Linear Design System**: Dark / Light / System themes, Chinese & English UI, unified main window with Analytics, Preferences, and 3-step Onboarding.
+          - **Clean Minimal UI**: Dark / Light / System themes, Chinese & English UI, unified main window with Analytics, Preferences, and 3-step Onboarding.
 
           ### Downloads & First-Launch Notes
           - **macOS (Apple Silicon `aarch64`)**: Download the `.dmg` and drag `久坐提醒.app` to Applications. Because this release is unsigned, if macOS blocks the first launch, run:

@@ -2,11 +2,15 @@
 
 <img src="src-tauri/icons/icon.png" width="88" height="88" alt="SitReminder Logo" />
 
-# SitReminder · 久坐提醒
+# SitReminder
 
-**低打扰的跨平台桌面久坐与站立办公伙伴**
+**Low-distraction posture & standing desk companion for macOS and Windows**
 
-*Elapsed-time posture companion for macOS & Windows — break sitting streaks without breaking focus.*
+*Break sitting streaks without breaking focus.*
+
+<p>
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
 <p>
   <a href="https://github.com/Ma-benjiang/SitReminder/releases/latest">
@@ -19,54 +23,54 @@
   </a>
 </p>
 
-[快速下载](#-快速下载与安装) · [核心亮点](#-核心亮点) · [桌面伙伴](#-桌面伙伴与自定义-87-形象) · [快捷操作](#️-快捷操作一览) · [本地开发](#-本地开发)
+[Download](#-download--install) · [Highlights](#-highlights) · [Desktop Pets](#-desktop-companions--custom-87-sprites) · [Shortcuts](#️-shortcuts--controls) · [Development](#-local-development)
 
 </div>
 
 ---
 
-大多数久坐提醒软件都在做两件事：**焦虑的倒计时** 和 **打断思路的全屏强弹窗**。
+Most break reminders rely on **stressful countdowns** and **jarring full-screen popups**.
 
-**SitReminder** 用正计时取代倒计时，结合系统级空闲/锁屏/全屏感知与贴边隐藏的桌面伙伴，让你在专注工作时不被打扰，站着办公也轻松计入每日健康节律。
+**SitReminder** tracks calm elapsed time instead, pairing system-level idle, lock-screen, and fullscreen detection with an edge-docking desktop companion so you stay in flow while maintaining a healthy sit/stand rhythm.
 
 ---
 
-## ✨ 核心亮点
+## ✨ Highlights
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>⏱️ 无焦虑正计时循环</h3>
+      <h3>⏱️ Stress-Free Elapsed Timer</h3>
       <ul>
-        <li>默认坐满 <strong>50 分钟</strong> 轻柔提醒起身，站满 <strong>10 分钟</strong> 提示坐下（支持一键顺延 5 分钟）</li>
-        <li>全局等宽数字（<code>tabular-nums</code>）不抖动，仅显示已坐/已站时长，告别倒计时压迫感</li>
-        <li>需显式确认站立或坐下，不误判、不虚记轮数</li>
+        <li>Gently cues you to stand after <strong>50 min</strong> (default) and sit back down after <strong>10 min</strong> — or snooze 5 min in one click</li>
+        <li>Crisp <code>tabular-nums</code> clocks show how long you have been sitting or standing without countdown anxiety</li>
+        <li>Explicit stand/sit confirmation prevents accidental or false rounds</li>
       </ul>
     </td>
     <td width="50%" valign="top">
-      <h3>🪟 双端原生低打扰提醒</h3>
+      <h3>🪟 Native Non-Intrusive Alerts</h3>
       <ul>
-        <li><strong>macOS</strong>：屏幕右上角滑出原生 Liquid Glass 提醒横幅与轻提示</li>
-        <li><strong>Windows 10/11</strong>：任务栏上方向上堆叠的 DWM 圆角无焦点浮层与托盘深浅色自适应</li>
-        <li>不抢焦点；鼠标悬停暂停 90 秒自动顺延，支持柔和双音与系统通知降级</li>
+        <li><strong>macOS</strong>: Native Liquid Glass corner banner sliding in at the top-right notification area</li>
+        <li><strong>Windows 10/11</strong>: Rounded DWM corner banner stacking upward above the taskbar with adaptive tray icons</li>
+        <li>Zero focus stealing; hovering pauses the 90s auto-defer, with gentle chime cues and system notification fallback</li>
       </ul>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🧠 懂你在不在工位</h3>
+      <h3>🧠 Smart Presence Awareness</h3>
       <ul>
-        <li><strong>离开与锁屏冻结</strong>：结合系统键鼠空闲与锁屏状态自动暂停计时，长休后自动重算新一轮</li>
-        <li><strong>休眠时段跳过</strong>：合盖或系统休眠超过 30 秒自动跳过，不把休息算成久坐</li>
-        <li><strong>全屏静默延后</strong>：演示、视频或屏幕共享时自动隐藏桌宠并暂缓弹窗</li>
+        <li><strong>Idle &amp; Lock Freeze</strong>: Automatically pauses when you step away or lock the screen, and resets cleanly after a real break</li>
+        <li><strong>Sleep Skip</strong>: Ignores system sleep or lid-close spans longer than 30s so breaks never count as sitting</li>
+        <li><strong>Fullscreen Silencing</strong>: Auto-hides the pet and defers banners during slides, videos, or screen sharing</li>
       </ul>
     </td>
     <td width="50%" valign="top">
-      <h3>📊 清晰统计与轻量常驻</h3>
+      <h3>📊 Clear Analytics &amp; Tiny Footprint</h3>
       <ul>
-        <li>实时状态控制条 + 今日 4 列概览与站坐比例条 + 近 7 天柱状图及近 30 天累计统计</li>
-        <li><strong>单实例低占用</strong>：Tauri v2 + Rust 驱动，支持深色 / 浅色 / 跟随系统与中英双语</li>
-        <li>3 步首次使用引导、开机自启与临时免打扰（30 分钟 / 1 小时 / 2 小时 / 至明早 8 点）</li>
+        <li>Live session bar, 4-card Today summary with stand/sit ratio bar, interactive 7-day chart, and 30-day totals</li>
+        <li><strong>Single-Instance Background App</strong>: Powered by Tauri v2 + Rust with Dark / Light / Auto themes and EN / ZH UI</li>
+        <li>3-step first-launch setup, launch at login, and quick Do Not Disturb presets (30m, 1h, 2h, or until 8 AM)</li>
       </ul>
     </td>
   </tr>
@@ -74,78 +78,78 @@
 
 ---
 
-## 🐾 桌面伙伴与自定义 8×7 形象
+## 🐾 Desktop Companions & Custom 8×7 Sprites
 
-- **内置 7 款桌面伙伴**：`小助手`、`乌萨奇`、`小刺猬`、`Labubu`、`初音未来`、`派蒙`、`芙莉莲`，支持跨显示器记忆位置。
-- **贴边自动半身隐藏**：拖拽桌宠靠向屏幕左/右边缘自动吸附贴边，鼠标移近时平滑探出，不遮挡文档与代码区。
-- **自定义 8×7 动作图导入与校验**：
-  - 支持拖入 `PNG / WebP / JPG`（透明底或纯品红背景自动高精抠图与去紫边）。
-  - 导入前内置 **7 状态动画预览** 与 **8×7 网格对齐校验**，提前发现尺寸、比例、方框底或空行问题。
-  - 内置 **通用 AI 生成提示词指南**（支持中/英文一键复制），配合角色参考图即可在任意生图工具自制专属桌宠。
+- **7 Built-in Companions**: `Companion`, `Usagi`, `Hedgehog`, `Labubu`, `Miku`, `Paimon`, and `Frieren` with per-display position memory.
+- **Screen-Edge Auto-Hide**: Drag the pet to the left or right screen edge to tuck it neatly aside; hover over the edge to glide back out.
+- **Custom 8×7 Sprite Import & Validation**:
+  - Drop in any `PNG`, `WebP`, or `JPG` sheet (transparent backgrounds or solid magenta keys are automatically matted cleanly).
+  - Preview all **7 animated states** and toggle an **8×7 alignment grid** before applying to catch aspect-ratio mismatches, opaque backgrounds, or empty rows early.
+  - Includes a built-in **Universal AI Prompt Guide** (one-click copy in English or Chinese) so you can generate compatible 8×7 sheets from your own character art with any AI image tool.
 
 ---
 
-## 📦 快速下载与安装
+## 📦 Download & Install
 
-前往 [**Releases 最新版本**](https://github.com/Ma-benjiang/SitReminder/releases/latest) 下载对应系统的安装包：
+Grab the latest installers from [**GitHub Releases**](https://github.com/Ma-benjiang/SitReminder/releases/latest):
 
-| 平台 | 适用架构 | 安装包格式 | 说明 |
+| OS | Architecture | Installer Format | Notes |
 | :--- | :--- | :--- | :--- |
-| **macOS** | Apple Silicon (`aarch64`) | `.dmg` | 双击打开并拖入「应用程序」 |
-| **Windows** | x64 (Windows 10 / 11) | `-setup.exe` / `.msi` | 安装器自带简体中文与英文支持 |
+| **macOS** | Apple Silicon (`aarch64`) | `.dmg` | Open the image and drag `久坐提醒.app` to Applications |
+| **Windows** | x64 (Windows 10 / 11) | `-setup.exe` / `.msi` | Includes both English & Simplified Chinese setup UI |
 
 > [!TIP]
-> - **macOS 首次打开提示**：应用暂未接入 Apple 开发者公证签名，若系统提示“无法验证开发者”或“已损坏”，在终端运行一次下方命令后即可正常打开：
+> - **macOS First Launch**: Builds are currently unsigned. If Gatekeeper blocks the first launch, clear the quarantine attribute once in Terminal:
 >   ```bash
 >   xattr -cr /Applications/久坐提醒.app
 >   ```
-> - **Windows SmartScreen 提示**：若弹出未知发布者保护拦截，点击 **更多信息 → 仍要运行** 即可。
+> - **Windows SmartScreen**: If Windows shows an unrecognized app prompt, click **More info → Run anyway**.
 
 ---
 
-## ⌨️ 快捷操作一览
+## ⌨️ Shortcuts & Controls
 
-| 操作 | macOS | Windows | 效果 |
+| Action | macOS | Windows | Behavior |
 | :--- | :--- | :--- | :--- |
-| **全局快捷键** | `⌃⌥S` | `Ctrl + Alt + S` | 一键在「开始站立」与「确认坐下」间切换 |
-| **双击桌宠** | 桌面桌宠左键双击 | 桌面桌宠左键双击 | 快速切换站立 / 就坐 |
-| **右键桌宠 / 托盘菜单** | 右键桌宠或菜单栏图标 | 右键桌宠或系统托盘图标 | 暂停计时、顺延 5 分钟、开启免打扰、查看统计 |
-| **贴边收纳** | 拖至屏幕左右边缘 | 拖至屏幕左右边缘 | 自动贴边隐藏半身，鼠标悬停探出 |
-| **命令行直达统计** | `--args --stats` | `--stats` | 启动时直接打开统计面板 |
+| **Global Shortcut** | `⌃⌥S` | `Ctrl + Alt + S` | Toggle between standing and sitting down from any app |
+| **Double-Click Pet** | Double-click desktop pet | Double-click desktop pet | Quick toggle between standing and sitting |
+| **Context / Tray Menu** | Right-click pet or menu bar icon | Right-click pet or system tray icon | Pause timer, defer 5m, enable DND, or open Analytics |
+| **Edge Dock** | Drag to left/right edge | Drag to left/right edge | Tuck half-hidden at screen edge; hover to peek out |
+| **Open Stats via CLI** | `--args --stats` | `--stats` | Launch directly into the Analytics view |
 
 ---
 
-## 🛠 本地开发
+## 🛠 Local Development
 
 <details>
-<summary>展开查看环境要求与常用构建命令</summary>
+<summary>Expand prerequisites and build commands</summary>
 
-### 环境要求
+### Prerequisites
 
-- **Node.js** >= 20.19（推荐 22 LTS）与 **pnpm**
+- **Node.js** >= 20.19 (22 LTS recommended) & **pnpm**
 - **Rust** >= 1.90
-- **Windows 本地编译**需安装 MSVC Build Tools 与 WebView2（Windows 10/11 通常已预装）
+- **Windows builds** require MSVC Build Tools and WebView2 (pre-installed on Windows 10/11)
 
-### 常用命令
+### Commands
 
 ```bash
-# 安装前端依赖
+# Install frontend dependencies
 pnpm install
 
-# 启动本地热更新开发模式（请先退出后台运行的单实例）
+# Start hot-reload development mode (quit any running background instance first)
 pnpm tauri dev
 
-# 运行前端类型检查与构建
+# Type-check and build frontend assets
 pnpm run build
 
-# 运行 Rust 状态机、双端几何与持久化单元测试
+# Run Rust state-machine, geometry, and persistence unit tests
 cargo test --manifest-path src-tauri/Cargo.toml
 
-# 打包当前平台安装包（macOS 输出 .app/.dmg，Windows 输出 .exe/.msi）
+# Build installer bundle for the current OS (macOS .app/.dmg or Windows .exe/.msi)
 pnpm tauri build
 ```
 
-> 原 macOS Swift/AppKit（v1 / v2）源码归档于 [`legacy-macos/`](./legacy-macos/)。
+> Original macOS Swift/AppKit (v1 / v2) source code is archived under [`legacy-macos/`](./legacy-macos/).
 
 </details>
 
@@ -153,6 +157,6 @@ pnpm tauri build
 
 <div align="center">
 
-如果 **SitReminder** 帮你少坐了几小时，欢迎点一个 ⭐️ **Star** 支持一下！
+If **SitReminder** helps keep you moving at your desk, consider giving it a ⭐️ **Star**!
 
 </div>
