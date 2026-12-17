@@ -21,6 +21,9 @@
   <a href="https://github.com/Ma-benjiang/SitReminder/stargazers">
     <img src="https://img.shields.io/github/stars/Ma-benjiang/SitReminder?style=flat-square&color=27a644&label=Stars" alt="GitHub Stars" />
   </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-5e6ad2?style=flat-square" alt="PolyForm Noncommercial 1.0.0" />
+  </a>
 </p>
 
 [Download](#-download--install) · [Highlights](#-highlights) · [Desktop Pets](#-desktop-companions--custom-87-sprites) · [Shortcuts](#️-shortcuts--controls) · [Development](#-local-development)
@@ -152,6 +155,12 @@ pnpm tauri build
 > Original macOS Swift/AppKit (v1 / v2) source code is archived under [`legacy-macos/`](./legacy-macos/).
 
 </details>
+
+---
+
+## License
+
+SitReminder is licensed under the [PolyForm Noncommercial License 1.0.0](./LICENSE). You may use, modify, and share it for noncommercial purposes, including personal use and use by nonprofits, schools, and government institutions. Commercial use is not allowed.
 
 ---
 

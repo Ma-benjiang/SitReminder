@@ -3,6 +3,7 @@ name = "sit-reminder"
 version = "3.0.0"
 description = "Low-distraction posture and standing desk companion for macOS and Windows"
 authors = ["jun"]
+license = "PolyForm-Noncommercial-1.0.0"
 edition = "2021"
 rust-version = "1.90"
 resolver = "3"

@@ -21,6 +21,9 @@
   <a href="https://github.com/Ma-benjiang/SitReminder/stargazers">
     <img src="https://img.shields.io/github/stars/Ma-benjiang/SitReminder?style=flat-square&color=27a644&label=Stars" alt="GitHub Stars" />
   </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-5e6ad2?style=flat-square" alt="PolyForm Noncommercial 1.0.0" />
+  </a>
 </p>
 
 [快速下载](#-快速下载与安装) · [核心亮点](#-核心亮点) · [桌面伙伴](#-桌面伙伴与自定义-87-形象) · [快捷操作](#️-快捷操作一览) · [本地开发](#-本地开发)
@@ -152,6 +155,12 @@ pnpm tauri build
 > 原 macOS Swift/AppKit（v1 / v2）源码归档于 [`legacy-macos/`](./legacy-macos/)。
 
 </details>
+
+---
+
+## 协议
+
+SitReminder 使用 [PolyForm Noncommercial License 1.0.0](./LICENSE)。可以出于非商业目的使用、修改和分发，包括个人使用，以及慈善机构、学校和政府机构使用。不允许商用。
 
 ---
 

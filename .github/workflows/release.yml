@@ -63,6 +63,9 @@ jobs:
             xattr -cr /Applications/久坐提醒.app
             ```
           - **Windows (x64)**: Download `-setup.exe` (NSIS) or `.msi`. If Windows SmartScreen prompts for an unsigned publisher, click **More info → Run anyway**.
+
+          ### License
+          [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0). Noncommercial use only.
           EOF
           )
 
