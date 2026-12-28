@@ -195,7 +195,7 @@ pub fn active_days_last(store: &PersistedStore, today: NaiveDate, count: i64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::PetDockEdge;
+    use crate::model::{PetDockEdge, PetTimerDisplay};
 
     #[test]
     fn custom_pet_storage_roundtrip_and_png_validation() {
@@ -250,6 +250,7 @@ mod tests {
         assert_eq!(migrated.settings.work_minutes, 45.0);
         assert!(migrated.settings.show_mini_bar);
         assert!(migrated.settings.pet_edge_auto_hide);
+        assert_eq!(migrated.settings.pet_timer_display, PetTimerDisplay::Hover);
         assert_eq!(migrated.settings.pet_preset, "default");
         assert!(!migrated.settings.use_custom_pet);
         assert_eq!(migrated.pet_dock_edge, PetDockEdge::None);

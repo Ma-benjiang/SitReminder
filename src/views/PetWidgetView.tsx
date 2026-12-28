@@ -107,6 +107,18 @@ export function PetWidgetView() {
     };
   }, []);
 
+  const timerDisplay = snap?.settings.petTimerDisplay ?? "hover";
+
+  useEffect(() => {
+    if (timerDisplay !== "hover") {
+      if (pillFlashTimerRef.current) {
+        window.clearTimeout(pillFlashTimerRef.current);
+        pillFlashTimerRef.current = null;
+      }
+      setPillFlashed(false);
+    }
+  }, [timerDisplay]);
+
   if (!snap) return null;
 
   const m = getMessages(snap.settings.language).miniBar;
@@ -119,7 +131,12 @@ export function PetWidgetView() {
     (snap.phase === "standing" && snap.sitPrompted);
 
   const showPill =
-    !dock.tucked && (hovered || pillFlashed || isDue);
+    !dock.tucked &&
+    (timerDisplay === "always"
+      ? true
+      : timerDisplay === "hidden"
+        ? false
+        : hovered || pillFlashed || isDue);
 
   const triggerReaction = (kind: "happy" | "alert", durationMs = 1400) => {
     if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
@@ -130,6 +147,7 @@ export function PetWidgetView() {
   };
 
   const flashPill = (durationMs = 2200) => {
+    if (timerDisplay !== "hover") return;
     if (pillFlashTimerRef.current) window.clearTimeout(pillFlashTimerRef.current);
     setPillFlashed(true);
     pillFlashTimerRef.current = window.setTimeout(() => {
@@ -287,6 +305,7 @@ export function PetWidgetView() {
       <button
         type="button"
         tabIndex={-1}
+        aria-hidden={!showPill}
         data-no-drag
         className="pet-pill"
         onClick={(e) => {

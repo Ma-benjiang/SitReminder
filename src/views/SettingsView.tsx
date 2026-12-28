@@ -23,7 +23,13 @@ import { SpriteCanvas } from "../components/SpriteCanvas";
 import { useAppState } from "../hooks/useAppState";
 import { usePetSprite } from "../hooks/usePetSprite";
 import { fallbackLanguage, getMessages } from "../i18n";
-import type { Language, SettingsData, ThemeMode, UiSnapshot } from "../types";
+import type {
+  Language,
+  PetTimerDisplay,
+  SettingsData,
+  ThemeMode,
+  UiSnapshot,
+} from "../types";
 import { getPetPresetLabel, PET_PRESETS } from "../utils/petPresets";
 
 export function SettingsView({
@@ -81,6 +87,7 @@ export function SettingsView({
     snap.settings.playSound &&
     snap.settings.showMiniBar &&
     snap.settings.petEdgeAutoHide &&
+    (snap.settings.petTimerDisplay ?? "hover") === "hover" &&
     snap.settings.useNotification;
 
   const content = (
@@ -152,6 +159,19 @@ export function SettingsView({
           />
           {snap.settings.showMiniBar && (
             <>
+              <Divider />
+              <SegmentedRow<PetTimerDisplay>
+                label={m.petTimerDisplayLabel}
+                value={snap.settings.petTimerDisplay ?? "hover"}
+                options={[
+                  { id: "hover", label: m.petTimerHover },
+                  { id: "always", label: m.petTimerAlways },
+                  { id: "hidden", label: m.petTimerHidden },
+                ]}
+                onChange={(petTimerDisplay) =>
+                  updateSettings({ petTimerDisplay })
+                }
+              />
               <Divider />
               <div style={{ padding: "10px 14px 12px" }}>
                 <div

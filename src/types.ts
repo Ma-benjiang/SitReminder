@@ -9,6 +9,7 @@ export type Phase =
 export type ThemeMode = "system" | "dark" | "light";
 export type Language = "zh" | "en";
 export type PetDockEdge = "none" | "left" | "right";
+export type PetTimerDisplay = "hover" | "always" | "hidden";
 export type PetPresetId =
   | "default"
   | "usagi"
@@ -33,6 +34,7 @@ export interface SettingsData {
   playSound: boolean;
   showMiniBar: boolean;
   petEdgeAutoHide: boolean;
+  petTimerDisplay: PetTimerDisplay;
   petPreset: string;
   useCustomPet: boolean;
   useNotification: boolean;

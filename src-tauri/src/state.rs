@@ -1,6 +1,7 @@
 use crate::i18n;
 use crate::model::{
-    Language, PersistedStore, Phase, SettingsData, ThemeMode, ToastPayload, UiSnapshot,
+    Language, PersistedStore, PetTimerDisplay, Phase, SettingsData, ThemeMode, ToastPayload,
+    UiSnapshot,
 };
 use crate::sound::SoundKind;
 use crate::storage::{
@@ -834,6 +835,7 @@ impl AppEngine {
             play_sound: next.play_sound,
             show_mini_bar: next.show_mini_bar,
             pet_edge_auto_hide: next.pet_edge_auto_hide,
+            pet_timer_display: next.pet_timer_display,
             pet_preset: sanitize_pet_preset(&next.pet_preset),
             use_custom_pet: next.use_custom_pet,
             use_notification: next.use_notification,
@@ -911,6 +913,15 @@ impl AppEngine {
         self.store.settings.show_mini_bar = !self.store.settings.show_mini_bar;
         self.store_dirty = true;
         vec![SideEffect::SyncMiniBar, SideEffect::Persist]
+    }
+
+    pub fn set_pet_timer_display(&mut self, next: PetTimerDisplay) -> Vec<SideEffect> {
+        if self.store.settings.pet_timer_display == next {
+            return Vec::new();
+        }
+        self.store.settings.pet_timer_display = next;
+        self.store_dirty = true;
+        vec![SideEffect::Persist]
     }
 
     pub fn set_theme(&mut self, next: ThemeMode) -> Vec<SideEffect> {
@@ -1907,6 +1918,7 @@ mod tests {
         assert!(defaults.pause_in_fullscreen);
         assert!(defaults.show_mini_bar);
         assert!(defaults.pet_edge_auto_hide);
+        assert_eq!(defaults.pet_timer_display, PetTimerDisplay::Hover);
 
         let mut engine = new_engine(1000.0);
         engine.store.settings.language = Language::En;
@@ -1918,6 +1930,7 @@ mod tests {
         engine.store.settings.idle_pause_minutes = 1.0;
         engine.store.settings.show_overlay = false;
         engine.store.settings.play_sound = false;
+        engine.store.settings.pet_timer_display = PetTimerDisplay::Always;
 
         let fx = engine.reset_recommended_settings(1000.0);
         assert_eq!(engine.store.settings.work_minutes, 60.0);
@@ -1925,9 +1938,35 @@ mod tests {
         assert_eq!(engine.store.settings.idle_pause_minutes, 5.0);
         assert!(engine.store.settings.show_overlay);
         assert!(engine.store.settings.play_sound);
+        assert_eq!(engine.store.settings.pet_timer_display, PetTimerDisplay::Hover);
         assert_eq!(engine.store.settings.language, Language::En);
         assert_eq!(engine.store.settings.theme, ThemeMode::Light);
         assert_eq!(engine.store.settings.pet_preset, "usagi");
         assert!(fx.contains(&SideEffect::Persist));
+    }
+
+    #[test]
+    fn pet_timer_display_updates_and_persists() {
+        let mut engine = new_engine(1000.0);
+        assert_eq!(engine.store.settings.pet_timer_display, PetTimerDisplay::Hover);
+
+        assert!(engine.set_pet_timer_display(PetTimerDisplay::Hover).is_empty());
+
+        let fx_always = engine.set_pet_timer_display(PetTimerDisplay::Always);
+        assert_eq!(engine.store.settings.pet_timer_display, PetTimerDisplay::Always);
+        assert_eq!(fx_always, vec![SideEffect::Persist]);
+
+        let fx_hidden = engine.set_pet_timer_display(PetTimerDisplay::Hidden);
+        assert_eq!(engine.store.settings.pet_timer_display, PetTimerDisplay::Hidden);
+        assert_eq!(fx_hidden, vec![SideEffect::Persist]);
+
+        let mut next = engine.store.settings.clone();
+        next.pet_timer_display = PetTimerDisplay::Always;
+        engine.update_settings(next, 1010.0);
+        assert_eq!(engine.store.settings.pet_timer_display, PetTimerDisplay::Always);
+
+        let fx_hover = engine.set_pet_timer_display(PetTimerDisplay::Hover);
+        assert_eq!(engine.store.settings.pet_timer_display, PetTimerDisplay::Hover);
+        assert_eq!(fx_hover, vec![SideEffect::Persist]);
     }
 }

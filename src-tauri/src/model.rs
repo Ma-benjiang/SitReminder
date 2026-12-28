@@ -38,6 +38,15 @@ pub enum PetDockEdge {
     Right,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PetTimerDisplay {
+    #[default]
+    Hover,
+    Always,
+    Hidden,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PetDockStatePayload {
@@ -62,6 +71,7 @@ pub struct SettingsData {
     pub play_sound: bool,
     pub show_mini_bar: bool,
     pub pet_edge_auto_hide: bool,
+    pub pet_timer_display: PetTimerDisplay,
     #[serde(default = "default_pet_preset")]
     pub pet_preset: String,
     pub use_custom_pet: bool,
@@ -81,6 +91,7 @@ impl Default for SettingsData {
             play_sound: true,
             show_mini_bar: true,
             pet_edge_auto_hide: true,
+            pet_timer_display: PetTimerDisplay::Hover,
             pet_preset: default_pet_preset(),
             use_custom_pet: false,
             use_notification: true,

@@ -52,6 +52,7 @@ jobs:
           ## SitReminder (久坐提醒) — Cross-Platform Posture & Standing Desk Companion
 
           ### Highlights
+          - **Desktop Pet Timer Modes**: Switch the desktop pet timer pill between **Hover** (default), **Always** visible, and **Hidden** from Settings or directly via the pet/tray context menu.
           - **Recommended Defaults & Rhythm Presets**: Comfortable new defaults (**60m sit / 10m stand / 5m away threshold**, launch at login off by default) with one-click **Light (45/10)**, **Balanced (60/10)**, and **Deep (90/15)** presets.
           - **2-Step Zero-Friction Onboarding**: Streamlined setup flow focused on picking a rhythm preset, choosing a desktop pet, previewing the reminder, and starting immediately.
           - **Collapsible Advanced Settings**: Keeps Preferences clean with everyday controls up front while tucking away threshold tuning, notification banners, fullscreen silencing, edge auto-hide, shortcut status, and one-click **Reset to recommended**.

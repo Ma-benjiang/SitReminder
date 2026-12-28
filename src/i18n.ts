@@ -116,6 +116,10 @@ export interface Messages {
     showMiniBarDesc: string;
     petEdgeAutoHideLabel: string;
     petEdgeAutoHideDesc: string;
+    petTimerDisplayLabel: string;
+    petTimerHover: string;
+    petTimerAlways: string;
+    petTimerHidden: string;
     petSpriteLabel: string;
     petSpriteCustomName: string;
     petPickerAria: string;
@@ -363,6 +367,10 @@ const MESSAGES: Record<Language, Messages> = {
       showMiniBarDesc: "可拖动到屏幕左右边缘自动吸附隐藏，悬停滑出",
       petEdgeAutoHideLabel: "屏幕边缘自动隐藏",
       petEdgeAutoHideDesc: "贴靠屏幕左右边后仅露出半身，鼠标移到边缘时平滑探出",
+      petTimerDisplayLabel: "桌宠时间",
+      petTimerHover: "悬停",
+      petTimerAlways: "常驻",
+      petTimerHidden: "隐藏",
       petSpriteLabel: "桌宠形象",
       petSpriteCustomName: "自定义 8×7 精灵图",
       petPickerAria: "选择桌宠形象",
@@ -624,6 +632,10 @@ const MESSAGES: Record<Language, Messages> = {
       showMiniBarDesc: "Drag to left or right screen edge to auto-hide; hover to peek out",
       petEdgeAutoHideLabel: "Auto-hide at screen edge",
       petEdgeAutoHideDesc: "Tucks into left/right edge when idle and glides out on hover",
+      petTimerDisplayLabel: "Pet timer",
+      petTimerHover: "Hover",
+      petTimerAlways: "Always",
+      petTimerHidden: "Hidden",
       petSpriteLabel: "Pet sprite",
       petSpriteCustomName: "Custom 8×7 sprite",
       petPickerAria: "Choose desktop pet",

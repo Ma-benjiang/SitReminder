@@ -10,8 +10,8 @@ mod tray;
 mod windows;
 
 use crate::model::{
-    Language, PetDockEdge, PetDockStatePayload, Phase, SettingsData, ThemeMode, ToastPayload,
-    UiSnapshot,
+    Language, PetDockEdge, PetDockStatePayload, PetTimerDisplay, Phase, SettingsData, ThemeMode,
+    ToastPayload, UiSnapshot,
 };
 use crate::state::{AppEngine, SideEffect};
 use crate::tray::TrayCache;
@@ -275,6 +275,15 @@ fn handle_menu_id(app: &AppHandle, id: &str) {
         }
         "toggle_mini_bar" => {
             run_engine_op(app, |e, _| e.toggle_mini_bar());
+        }
+        "pet_timer_hover" => {
+            run_engine_op(app, |e, _| e.set_pet_timer_display(PetTimerDisplay::Hover));
+        }
+        "pet_timer_always" => {
+            run_engine_op(app, |e, _| e.set_pet_timer_display(PetTimerDisplay::Always));
+        }
+        "pet_timer_hidden" => {
+            run_engine_op(app, |e, _| e.set_pet_timer_display(PetTimerDisplay::Hidden));
         }
         "theme_system" => {
             run_engine_op(app, |e, _| e.set_theme(ThemeMode::System));

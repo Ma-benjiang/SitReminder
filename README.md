@@ -85,6 +85,7 @@ Most break reminders rely on **stressful countdowns** and **jarring full-screen 
 
 - **7 Built-in Companions**: `Companion`, `Usagi`, `Hedgehog`, `Labubu`, `Miku`, `Paimon`, and `Frieren` with per-display position memory.
 - **Screen-Edge Auto-Hide**: Drag the pet to the left or right screen edge to tuck it neatly aside; hover over the edge to glide back out.
+- **Flexible Pet Timer Pill**: Switch between **Hover** (default), **Always**, and **Hidden** modes in Preferences or directly from the pet/tray context menu.
 - **Custom 8×7 Sprite Import & Validation**:
   - Drop in any `PNG`, `WebP`, or `JPG` sheet (transparent backgrounds or solid magenta keys are automatically matted cleanly).
   - Preview all **7 animated states** and toggle an **8×7 alignment grid** before applying to catch aspect-ratio mismatches, opaque backgrounds, or empty rows early.

@@ -1,5 +1,5 @@
 use crate::i18n;
-use crate::model::{Phase, ThemeMode, UiSnapshot};
+use crate::model::{PetTimerDisplay, Phase, ThemeMode, UiSnapshot};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
@@ -106,11 +106,12 @@ pub fn truncate_win32_tooltip(text: &str) -> String {
 
 pub fn menu_signature(snap: &UiSnapshot) -> String {
     format!(
-        "{:?}|{}|{}|{}|{:?}|{:?}|{}|{}|{}|{}|{}|{}",
+        "{:?}|{}|{}|{}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{}",
         snap.phase,
         snap.away,
         snap.sit_prompted,
         snap.settings.show_mini_bar,
+        snap.settings.pet_timer_display,
         snap.settings.theme,
         snap.settings.language,
         snap.today.date,
@@ -299,6 +300,39 @@ pub fn build_context_menu<R: Runtime>(
         snap.settings.show_mini_bar,
         None::<&str>,
     )?)?;
+    if snap.settings.show_mini_bar {
+        let pt_hover = CheckMenuItem::with_id(
+            app,
+            "pet_timer_hover",
+            strings.pet_timer_hover,
+            true,
+            snap.settings.pet_timer_display == PetTimerDisplay::Hover,
+            None::<&str>,
+        )?;
+        let pt_always = CheckMenuItem::with_id(
+            app,
+            "pet_timer_always",
+            strings.pet_timer_always,
+            true,
+            snap.settings.pet_timer_display == PetTimerDisplay::Always,
+            None::<&str>,
+        )?;
+        let pt_hidden = CheckMenuItem::with_id(
+            app,
+            "pet_timer_hidden",
+            strings.pet_timer_hidden,
+            true,
+            snap.settings.pet_timer_display == PetTimerDisplay::Hidden,
+            None::<&str>,
+        )?;
+        let pet_timer_sub = Submenu::with_items(
+            app,
+            strings.pet_timer_menu,
+            true,
+            &[&pt_hover, &pt_always, &pt_hidden],
+        )?;
+        menu.append(&pet_timer_sub)?;
+    }
     let t_sys = CheckMenuItem::with_id(
         app,
         "theme_system",
@@ -503,5 +537,9 @@ mod tests {
         engine.shortcut_registered = false;
         let sig3 = menu_signature(&engine.snapshot(1000.0, d2));
         assert_ne!(sig2, sig3, "shortcut state change must invalidate tray menu");
+
+        engine.set_pet_timer_display(PetTimerDisplay::Always);
+        let sig4 = menu_signature(&engine.snapshot(1000.0, d2));
+        assert_ne!(sig3, sig4, "pet timer display change must invalidate tray menu");
     }
 }
