@@ -1,6 +1,6 @@
 [package]
 name = "sit-reminder"
-version = "3.0.0"
+version = "3.0.1"
 description = "Low-distraction posture and standing desk companion for macOS and Windows"
 authors = ["jun"]
 license = "PolyForm-Noncommercial-1.0.0"

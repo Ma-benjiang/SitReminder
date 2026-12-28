@@ -73,9 +73,9 @@ pub struct SettingsData {
 impl Default for SettingsData {
     fn default() -> Self {
         Self {
-            work_minutes: 50.0,
+            work_minutes: 60.0,
             stand_minutes: 10.0,
-            idle_pause_minutes: 2.0,
+            idle_pause_minutes: 5.0,
             show_overlay: true,
             pause_in_fullscreen: true,
             play_sound: true,

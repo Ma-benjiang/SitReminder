@@ -435,6 +435,11 @@ fn update_settings(app: AppHandle, settings: SettingsData) -> UiSnapshot {
 }
 
 #[tauri::command]
+fn reset_recommended_settings(app: AppHandle) -> UiSnapshot {
+    run_engine_op(&app, |e, now| e.reset_recommended_settings(now))
+}
+
+#[tauri::command]
 fn toggle_mini_bar(app: AppHandle) -> UiSnapshot {
     run_engine_op(&app, |e, _| e.toggle_mini_bar())
 }
@@ -654,6 +659,7 @@ pub fn run() {
             extend_suspend,
             resume_suspension,
             update_settings,
+            reset_recommended_settings,
             toggle_mini_bar,
             complete_onboarding,
             toggle_autostart,

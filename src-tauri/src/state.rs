@@ -821,7 +821,7 @@ impl AppEngine {
         let prev_lang = self.store.settings.language;
         let prev = &self.store.settings;
         self.store.settings = SettingsData {
-            work_minutes: sanitize_f64(next.work_minutes, prev.work_minutes, 10.0, 120.0),
+            work_minutes: sanitize_f64(next.work_minutes, prev.work_minutes, 10.0, 180.0),
             stand_minutes: sanitize_f64(next.stand_minutes, prev.stand_minutes, 1.0, 30.0),
             idle_pause_minutes: sanitize_f64(
                 next.idle_pause_minutes,
@@ -896,6 +896,15 @@ impl AppEngine {
         }
 
         effects
+    }
+
+    pub fn reset_recommended_settings(&mut self, now_ts: f64) -> Vec<SideEffect> {
+        let mut recommended = SettingsData::default();
+        recommended.language = self.store.settings.language;
+        recommended.theme = self.store.settings.theme;
+        recommended.pet_preset = self.store.settings.pet_preset.clone();
+        recommended.use_custom_pet = self.store.settings.use_custom_pet;
+        self.update_settings(recommended, now_ts)
     }
 
     pub fn toggle_mini_bar(&mut self) -> Vec<SideEffect> {
@@ -1120,7 +1129,7 @@ mod tests {
     fn away_freezes_sitting_and_sleep_skips_duration() {
         let mut engine = new_engine(1000.0);
 
-        engine.tick(1005.0, 5.0, 120.0, false, test_date());
+        engine.tick(1005.0, 5.0, 300.0, false, test_date());
         assert!(engine.away);
         assert_eq!(engine.work_elapsed, 0.0);
 
@@ -1780,7 +1789,7 @@ mod tests {
         bad.stand_minutes = f64::INFINITY;
         bad.idle_pause_minutes = -10.0;
         engine.update_settings(bad, 1200.0);
-        assert_eq!(engine.store.settings.work_minutes, 50.0);
+        assert_eq!(engine.store.settings.work_minutes, 60.0);
         assert_eq!(engine.store.settings.stand_minutes, 10.0);
         assert_eq!(engine.store.settings.idle_pause_minutes, 1.0);
     }
@@ -1886,5 +1895,39 @@ mod tests {
         for valid in ["hedgehog", "labubu", "miku", "paimon", "frieren"] {
             assert_eq!(sanitize_pet_preset(valid), valid);
         }
+    }
+
+    #[test]
+    fn recommended_defaults_and_reset_preserve_identity() {
+        let defaults = SettingsData::default();
+        assert_eq!(defaults.work_minutes, 60.0);
+        assert_eq!(defaults.stand_minutes, 10.0);
+        assert_eq!(defaults.idle_pause_minutes, 5.0);
+        assert!(defaults.show_overlay);
+        assert!(defaults.pause_in_fullscreen);
+        assert!(defaults.show_mini_bar);
+        assert!(defaults.pet_edge_auto_hide);
+
+        let mut engine = new_engine(1000.0);
+        engine.store.settings.language = Language::En;
+        engine.store.settings.theme = ThemeMode::Light;
+        engine.store.settings.pet_preset = "usagi".into();
+        engine.store.settings.use_custom_pet = false;
+        engine.store.settings.work_minutes = 90.0;
+        engine.store.settings.stand_minutes = 20.0;
+        engine.store.settings.idle_pause_minutes = 1.0;
+        engine.store.settings.show_overlay = false;
+        engine.store.settings.play_sound = false;
+
+        let fx = engine.reset_recommended_settings(1000.0);
+        assert_eq!(engine.store.settings.work_minutes, 60.0);
+        assert_eq!(engine.store.settings.stand_minutes, 10.0);
+        assert_eq!(engine.store.settings.idle_pause_minutes, 5.0);
+        assert!(engine.store.settings.show_overlay);
+        assert!(engine.store.settings.play_sound);
+        assert_eq!(engine.store.settings.language, Language::En);
+        assert_eq!(engine.store.settings.theme, ThemeMode::Light);
+        assert_eq!(engine.store.settings.pet_preset, "usagi");
+        assert!(fx.contains(&SideEffect::Persist));
     }
 }

@@ -32,6 +32,126 @@ export function themeOptions(labels: {
   ];
 }
 
+export interface RhythmPreset {
+  id: "light" | "recommended" | "deep";
+  workMinutes: number;
+  standMinutes: number;
+  idlePauseMinutes: number;
+  recommended?: boolean;
+}
+
+export const RHYTHM_PRESETS: readonly RhythmPreset[] = [
+  { id: "light", workMinutes: 45, standMinutes: 10, idlePauseMinutes: 5 },
+  {
+    id: "recommended",
+    workMinutes: 60,
+    standMinutes: 10,
+    idlePauseMinutes: 5,
+    recommended: true,
+  },
+  { id: "deep", workMinutes: 90, standMinutes: 15, idlePauseMinutes: 5 },
+];
+
+export function RhythmPresetPicker({
+  workMinutes,
+  standMinutes,
+  ariaLabel,
+  recommendedTag,
+  labels,
+  pairLabel,
+  onSelect,
+}: {
+  workMinutes: number;
+  standMinutes: number;
+  ariaLabel: string;
+  recommendedTag: string;
+  labels: Record<RhythmPreset["id"], string>;
+  pairLabel: (work: number, stand: number) => string;
+  onSelect: (preset: RhythmPreset) => void;
+}) {
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const activeIdx = RHYTHM_PRESETS.findIndex(
+    (p) =>
+      Math.round(workMinutes) === p.workMinutes &&
+      Math.round(standMinutes) === p.standMinutes
+  );
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const cur = activeIdx >= 0 ? activeIdx : 0;
+    const delta = e.key === "ArrowRight" ? 1 : -1;
+    const nextIdx = (cur + delta + RHYTHM_PRESETS.length) % RHYTHM_PRESETS.length;
+    onSelect(RHYTHM_PRESETS[nextIdx]);
+    btnRefs.current[nextIdx]?.focus();
+  };
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      onKeyDown={handleKeyDown}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+        gap: 8,
+      }}
+    >
+      {RHYTHM_PRESETS.map((preset, idx) => {
+        const active = idx === activeIdx;
+        const tabStop = activeIdx >= 0 ? active : idx === 0;
+        return (
+          <button
+            key={preset.id}
+            ref={(el) => {
+              btnRefs.current[idx] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            tabIndex={tabStop ? 0 : -1}
+            className={`rhythm-preset-btn${active ? " is-active" : ""}`}
+            onClick={() => onSelect(preset)}
+          >
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                minWidth: 0,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: active ? "var(--ink)" : "var(--ink-muted)",
+                  lineHeight: 1.25,
+                }}
+              >
+                {labels[preset.id]}
+              </span>
+              {preset.recommended && (
+                <span className="rhythm-badge">{recommendedTag}</span>
+              )}
+            </span>
+            <span
+              className="tabular"
+              style={{
+                fontSize: 11,
+                color: active ? "var(--ink-muted)" : "var(--ink-subtle)",
+                lineHeight: 1.3,
+              }}
+            >
+              {pairLabel(preset.workMinutes, preset.standMinutes)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Divider() {
   return <div style={{ height: 1, background: "var(--hairline)" }} />;
 }

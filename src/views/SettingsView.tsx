@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowCounterClockwise,
+  CaretRight,
   ChartBar,
   Eye,
   Globe,
@@ -12,6 +13,7 @@ import {
 import { CustomPetModal } from "../components/CustomPetModal";
 import {
   Divider,
+  RhythmPresetPicker,
   SegmentedRow,
   StepperRow,
   ToggleRow,
@@ -38,6 +40,7 @@ export function SettingsView({
   );
   const presetBtnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const lang = snap?.settings.language ?? fallbackLanguage();
   const m = getMessages(lang).settings;
@@ -65,6 +68,21 @@ export function SettingsView({
     }
   };
 
+  const handleResetRecommended = () => {
+    invoke("reset_recommended_settings").catch(console.error);
+  };
+
+  const isAtRecommended =
+    Math.round(snap.settings.workMinutes) === 60 &&
+    Math.round(snap.settings.standMinutes) === 10 &&
+    Math.round(snap.settings.idlePauseMinutes) === 5 &&
+    snap.settings.showOverlay &&
+    snap.settings.pauseInFullscreen &&
+    snap.settings.playSound &&
+    snap.settings.showMiniBar &&
+    snap.settings.petEdgeAutoHide &&
+    snap.settings.useNotification;
+
   const content = (
     <div
       className="page-body"
@@ -76,6 +94,24 @@ export function SettingsView({
           <span className="eyebrow">{m.sectionRhythm}</span>
         </div>
         <div className="card" style={{ overflow: "hidden" }}>
+          <div style={{ padding: "12px 14px" }}>
+            <RhythmPresetPicker
+              workMinutes={snap.settings.workMinutes}
+              standMinutes={snap.settings.standMinutes}
+              ariaLabel={m.rhythmPickerAria}
+              recommendedTag={m.rhythmRecommendedTag}
+              labels={m.rhythmPresets}
+              pairLabel={m.rhythmPairLabel}
+              onSelect={(preset) =>
+                updateSettings({
+                  workMinutes: preset.workMinutes,
+                  standMinutes: preset.standMinutes,
+                  idlePauseMinutes: preset.idlePauseMinutes,
+                })
+              }
+            />
+          </div>
+          <Divider />
           <StepperRow
             label={m.workMinutesLabel}
             unit={m.minuteUnit}
@@ -83,7 +119,7 @@ export function SettingsView({
             incAria={m.incAria(m.workMinutesLabel)}
             value={Math.round(snap.settings.workMinutes)}
             min={10}
-            max={120}
+            max={180}
             step={5}
             onChange={(v) => updateSettings({ workMinutes: v })}
           />
@@ -99,69 +135,10 @@ export function SettingsView({
             step={1}
             onChange={(v) => updateSettings({ standMinutes: v })}
           />
-          <Divider />
-          <StepperRow
-            label={m.idleMinutesLabel}
-            description={m.idleMinutesDesc}
-            unit={m.minuteUnit}
-            decAria={m.decAria(m.idleMinutesLabel)}
-            incAria={m.incAria(m.idleMinutesLabel)}
-            value={Math.round(snap.settings.idlePauseMinutes)}
-            min={1}
-            max={15}
-            step={1}
-            onChange={(v) => updateSettings({ idlePauseMinutes: v })}
-          />
         </div>
       </div>
 
-      {/* Section 2: Reminders */}
-      <div className="section-block">
-        <div className="section-header">
-          <span className="eyebrow">{m.sectionReminders}</span>
-          <button
-            type="button"
-            className="btn-secondary"
-            style={{ height: 24, padding: "0 9px", fontSize: 11.5 }}
-            onClick={() => invoke("trigger_test_prompt").catch(console.error)}
-          >
-            <Eye size={12.5} weight="regular" />
-            <span>{m.previewButton}</span>
-          </button>
-        </div>
-        <div className="card" style={{ overflow: "hidden" }}>
-          <ToggleRow
-            label={isWin ? m.showOverlayLabelWin : m.showOverlayLabel}
-            description={isWin ? m.showOverlayDescWin : m.showOverlayDesc}
-            checked={snap.settings.showOverlay}
-            onChange={(checked) => updateSettings({ showOverlay: checked })}
-          />
-          <Divider />
-          <ToggleRow
-            label={m.pauseFullscreenLabel}
-            description={m.pauseFullscreenDesc}
-            checked={snap.settings.pauseInFullscreen}
-            onChange={(checked) =>
-              updateSettings({ pauseInFullscreen: checked })
-            }
-          />
-          <Divider />
-          <ToggleRow
-            label={m.playSoundLabel}
-            checked={snap.settings.playSound}
-            onChange={(checked) => updateSettings({ playSound: checked })}
-          />
-          <Divider />
-          <ToggleRow
-            label={m.useNotificationLabel}
-            description={m.useNotificationDesc}
-            checked={snap.settings.useNotification}
-            onChange={(checked) => updateSettings({ useNotification: checked })}
-          />
-        </div>
-      </div>
-
-      {/* Section 3: Desktop Pet */}
+      {/* Section 2: Desktop Pet */}
       <div className="section-block">
         <div className="section-header">
           <span className="eyebrow">{m.sectionPet}</span>
@@ -175,15 +152,6 @@ export function SettingsView({
           />
           {snap.settings.showMiniBar && (
             <>
-              <Divider />
-              <ToggleRow
-                label={m.petEdgeAutoHideLabel}
-                description={m.petEdgeAutoHideDesc}
-                checked={snap.settings.petEdgeAutoHide}
-                onChange={(checked) =>
-                  updateSettings({ petEdgeAutoHide: checked })
-                }
-              />
               <Divider />
               <div style={{ padding: "10px 14px 12px" }}>
                 <div
@@ -408,12 +376,27 @@ export function SettingsView({
         </div>
       </div>
 
-      {/* Section 4: General & Appearance */}
+      {/* Section 3: General & Appearance */}
       <div className="section-block">
         <div className="section-header">
           <span className="eyebrow">{m.sectionGeneral}</span>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ height: 24, padding: "0 9px", fontSize: 11.5 }}
+            onClick={() => invoke("trigger_test_prompt").catch(console.error)}
+          >
+            <Eye size={12.5} weight="regular" />
+            <span>{m.previewButton}</span>
+          </button>
         </div>
         <div className="card" style={{ overflow: "hidden" }}>
+          <ToggleRow
+            label={m.playSoundLabel}
+            checked={snap.settings.playSound}
+            onChange={(checked) => updateSettings({ playSound: checked })}
+          />
+          <Divider />
           <SegmentedRow<ThemeMode>
             label={m.themeLabel}
             value={snap.settings.theme}
@@ -445,37 +428,215 @@ export function SettingsView({
             checked={snap.launchAtLogin}
             onChange={() => invoke("toggle_autostart").catch(console.error)}
           />
-          <Divider />
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              padding: "9px 14px",
-            }}
+        </div>
+      </div>
+
+      {/* Section 4: Collapsible Advanced Settings */}
+      <div className="section-block">
+        <div className="card" style={{ overflow: "hidden" }}>
+          <button
+            type="button"
+            className="disclosure-trigger"
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((v) => !v)}
           >
-            <span style={{ fontSize: 13, color: "var(--ink)" }}>
-              {m.shortcutLabel}
-            </span>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              {!snap.shortcutRegistered && (
-                <span
-                  role="status"
-                  className="alert-inline"
-                  title={m.shortcutConflictTooltip}
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 13,
+                  fontWeight: 500,
+                  color: "var(--ink)",
+                  lineHeight: 1.3,
+                }}
+              >
+                <CaretRight
+                  size={13}
+                  weight="bold"
+                  className={`disclosure-chevron${advancedOpen ? " is-open" : ""}`}
+                />
+                <span>{m.advancedTitle}</span>
+              </div>
+              {!advancedOpen && (
+                <div
+                  style={{
+                    marginTop: 2,
+                    paddingLeft: 19,
+                    fontSize: 11,
+                    color: "var(--ink-subtle)",
+                    lineHeight: 1.35,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
                 >
-                  <WarningCircle
-                    size={12.5}
-                    weight="fill"
-                    style={{ flexShrink: 0 }}
-                  />
-                  <span>{m.shortcutConflict}</span>
-                </span>
+                  {m.advancedSummary(Math.round(snap.settings.idlePauseMinutes))}
+                </div>
               )}
-              <kbd className="kbd-chip">{snap.shortcutLabel}</kbd>
             </div>
-          </div>
+
+            {!snap.shortcutRegistered && !advancedOpen && (
+              <span
+                role="status"
+                className="alert-inline"
+                title={m.shortcutConflictTooltip}
+                style={{ flexShrink: 0 }}
+              >
+                <WarningCircle
+                  size={12.5}
+                  weight="fill"
+                  style={{ flexShrink: 0 }}
+                />
+                <span>{m.shortcutConflict}</span>
+              </span>
+            )}
+          </button>
+
+          {advancedOpen && (
+            <>
+              <Divider />
+              <StepperRow
+                label={m.idleMinutesLabel}
+                description={m.idleMinutesDesc}
+                unit={m.minuteUnit}
+                decAria={m.decAria(m.idleMinutesLabel)}
+                incAria={m.incAria(m.idleMinutesLabel)}
+                value={Math.round(snap.settings.idlePauseMinutes)}
+                min={1}
+                max={15}
+                step={1}
+                onChange={(v) => updateSettings({ idlePauseMinutes: v })}
+              />
+              <Divider />
+              <ToggleRow
+                label={isWin ? m.showOverlayLabelWin : m.showOverlayLabel}
+                description={isWin ? m.showOverlayDescWin : m.showOverlayDesc}
+                checked={snap.settings.showOverlay}
+                onChange={(checked) => updateSettings({ showOverlay: checked })}
+              />
+              <Divider />
+              <ToggleRow
+                label={m.pauseFullscreenLabel}
+                description={m.pauseFullscreenDesc}
+                checked={snap.settings.pauseInFullscreen}
+                onChange={(checked) =>
+                  updateSettings({ pauseInFullscreen: checked })
+                }
+              />
+              <Divider />
+              <ToggleRow
+                label={m.useNotificationLabel}
+                description={m.useNotificationDesc}
+                checked={snap.settings.useNotification}
+                onChange={(checked) =>
+                  updateSettings({ useNotification: checked })
+                }
+              />
+              {snap.settings.showMiniBar && (
+                <>
+                  <Divider />
+                  <ToggleRow
+                    label={m.petEdgeAutoHideLabel}
+                    description={m.petEdgeAutoHideDesc}
+                    checked={snap.settings.petEdgeAutoHide}
+                    onChange={(checked) =>
+                      updateSettings({ petEdgeAutoHide: checked })
+                    }
+                  />
+                </>
+              )}
+              <Divider />
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "9px 14px",
+                }}
+              >
+                <span style={{ fontSize: 13, color: "var(--ink)" }}>
+                  {m.shortcutLabel}
+                </span>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  {!snap.shortcutRegistered && (
+                    <span
+                      role="status"
+                      className="alert-inline"
+                      title={m.shortcutConflictTooltip}
+                    >
+                      <WarningCircle
+                        size={12.5}
+                        weight="fill"
+                        style={{ flexShrink: 0 }}
+                      />
+                      <span>{m.shortcutConflict}</span>
+                    </span>
+                  )}
+                  <kbd className="kbd-chip">{snap.shortcutLabel}</kbd>
+                </div>
+              </div>
+              <Divider />
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "9px 14px",
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      color: "var(--ink)",
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    {m.resetRecommendedLabel}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 2,
+                      fontSize: 11,
+                      color: "var(--ink-subtle)",
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {m.resetRecommendedDesc}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={isAtRecommended}
+                  onClick={handleResetRecommended}
+                  style={{
+                    height: 26,
+                    padding: "0 10px",
+                    fontSize: 11.5,
+                    flexShrink: 0,
+                  }}
+                >
+                  <ArrowCounterClockwise size={12.5} weight="regular" />
+                  <span>
+                    {isAtRecommended
+                      ? m.alreadyRecommended
+                      : m.resetRecommendedButton}
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
 

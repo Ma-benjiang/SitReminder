@@ -52,10 +52,11 @@ jobs:
           ## SitReminder (久坐提醒) — Cross-Platform Posture & Standing Desk Companion
 
           ### Highlights
-          - **7 Built-in Interactive Desktop Pets** + Custom **8×7 Sprite Sheet** import with live animation/grid preview, validation, and universal AI prompt guide.
-          - **Native Overlays**: macOS Liquid Glass top-right banner (`18px`) + Windows 10/11 DWM rounded bottom-right banner (`8px`), hover-to-pause auto-defer, and fullscreen silencing.
-          - **Smart Idle / Lock / Sleep Detection**: Automatic freeze when away or locked (`IOKit` / `CGSession` on macOS, `GetLastInputInfo` / secure desktop on Windows) and sleep skip (`> 30s`).
-          - **Clean Minimal UI**: Dark / Light / System themes, Chinese & English UI, unified main window with Analytics, Preferences, and 3-step Onboarding.
+          - **Recommended Defaults & Rhythm Presets**: Comfortable new defaults (**60m sit / 10m stand / 5m away threshold**, launch at login off by default) with one-click **Light (45/10)**, **Balanced (60/10)**, and **Deep (90/15)** presets.
+          - **2-Step Zero-Friction Onboarding**: Streamlined setup flow focused on picking a rhythm preset, choosing a desktop pet, previewing the reminder, and starting immediately.
+          - **Collapsible Advanced Settings**: Keeps Preferences clean with everyday controls up front while tucking away threshold tuning, notification banners, fullscreen silencing, edge auto-hide, shortcut status, and one-click **Reset to recommended**.
+          - **7 Built-in Interactive Desktop Pets** + Custom **8×7 Sprite Sheet** import with live animation/grid preview and universal AI prompt guide.
+          - **Bilingual Docs & License**: Updated English/Chinese READMEs and licensed under PolyForm Noncommercial License 1.0.0.
 
           ### Downloads & First-Launch Notes
           - **macOS (Apple Silicon `aarch64`)**: Download the `.dmg` and drag `久坐提醒.app` to Applications. Because this release is unsigned, if macOS blocks the first launch, run:

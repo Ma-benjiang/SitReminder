@@ -121,7 +121,7 @@ export function StandPromptView() {
 
   const lang = snap?.settings.language ?? fallbackLanguage();
   const m = getMessages(lang).prompt;
-  const sitClock = snap?.workClock ?? "50:00";
+  const sitClock = snap?.workClock ?? "60:00";
   const standClock = snap?.standClock ?? "10:00";
   const overtimeSecs = snap
     ? Math.max(0, snap.workElapsedSecs - snap.workTargetSecs)

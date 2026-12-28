@@ -72,9 +72,23 @@ export interface Messages {
     title: string;
     openStats: string;
     sectionRhythm: string;
-    sectionReminders: string;
     sectionPet: string;
     sectionGeneral: string;
+    sectionAdvanced: string;
+    advancedTitle: string;
+    advancedSummary: (idleMins: number) => string;
+    rhythmPickerAria: string;
+    rhythmPresets: {
+      light: string;
+      recommended: string;
+      deep: string;
+    };
+    rhythmRecommendedTag: string;
+    rhythmPairLabel: (work: number, stand: number) => string;
+    resetRecommendedLabel: string;
+    resetRecommendedDesc: string;
+    resetRecommendedButton: string;
+    alreadyRecommended: string;
     workMinutesLabel: string;
     standMinutesLabel: string;
     idleMinutesLabel: string;
@@ -121,13 +135,11 @@ export interface Messages {
     step1Eyebrow: string;
     step1Title: string;
     step1Subtitle: string;
-    principles: { title: string; desc: string }[];
+    recommendedIncluded: string;
+    petSectionLabel: string;
     step2Eyebrow: string;
     step2Title: string;
     step2Subtitle: string;
-    step3Eyebrow: string;
-    step3Title: string;
-    step3Subtitle: string;
     shortcutCardTitle: string;
     shortcutCardDesc: (shortcut: string) => string;
     trayCardTitleMac: string;
@@ -306,9 +318,24 @@ const MESSAGES: Record<Language, Messages> = {
       title: "提醒与外观设置",
       openStats: "统计",
       sectionRhythm: "工作节律",
-      sectionReminders: "提醒方式",
       sectionPet: "桌面桌宠",
       sectionGeneral: "通用与外观",
+      sectionAdvanced: "高级选项",
+      advancedTitle: "高级选项",
+      advancedSummary: (idleMins) =>
+        `离开判定 ${idleMins} 分钟 · 提醒横幅 · 全屏静默 · 快捷键`,
+      rhythmPickerAria: "选择节奏预设",
+      rhythmPresets: {
+        light: "轻松",
+        recommended: "标准",
+        deep: "深度",
+      },
+      rhythmRecommendedTag: "推荐",
+      rhythmPairLabel: (work, stand) => `坐 ${work} 分 · 站 ${stand} 分`,
+      resetRecommendedLabel: "恢复推荐设置",
+      resetRecommendedDesc: "将提醒节奏与高级选项恢复为默认推荐值，保留语言与外观",
+      resetRecommendedButton: "恢复默认",
+      alreadyRecommended: "已是推荐",
       workMinutesLabel: "久坐提醒间隔",
       standMinutesLabel: "站立目标时长",
       idleMinutesLabel: "离开座位判定",
@@ -353,28 +380,14 @@ const MESSAGES: Record<Language, Messages> = {
     onboarding: {
       stepLabel: (step, total) => `第 ${step} / ${total} 步`,
       step1Eyebrow: "欢迎使用",
-      step1Title: "温和打断久坐，站着也能继续工作",
-      step1Subtitle: "先选择你习惯的语言与外观，所有设置日后都可在「设置」里随时调整。",
-      principles: [
-        {
-          title: "正计时，不制造倒计时焦虑",
-          desc: "界面只显示已坐或已站多久，到点轻声提示起身，你可选择站立或顺延 5 分钟。",
-        },
-        {
-          title: "离开冻结，久离自动重算",
-          desc: "短暂离开键鼠时自动冻结就坐时长；离开超过一轮休息时间或合盖休眠后，自动开启新一轮。",
-        },
-        {
-          title: "站立计入办公时长",
-          desc: "确认站起来后开始记录站立时长，坐下时点一下或按快捷键即自动开启下一轮。",
-        },
-      ],
-      step2Eyebrow: "工作节律",
-      step2Title: "设定你的久坐节奏与常驻方式",
-      step2Subtitle: "推荐使用默认的 50 分钟坐姿 + 10 分钟站立，也可按个人习惯微调。",
-      step3Eyebrow: "交互与控制",
-      step3Title: "熟悉提醒方式与快捷操作",
-      step3Subtitle: "你可以先预览一次提醒卡片的效果，确认无误后即可开始计时。",
+      step1Title: "已为你准备好推荐节奏",
+      step1Subtitle: "无需繁琐配置，一路点下一步就能开始；想微调随时可去「设置」。",
+      recommendedIncluded:
+        "已默认启用：离开 5 分钟自动冻结 · 全屏会议静默 · 桌宠贴边伴随 · 跟随系统外观",
+      petSectionLabel: "选择桌面桌宠",
+      step2Eyebrow: "最后一步",
+      step2Title: "试看提醒效果，即刻开始",
+      step2Subtitle: "开机自启默认关闭，按需开启即可。",
       shortcutCardTitle: "全局快捷键切换",
       shortcutCardDesc: (sc) =>
         `工作时随时按下 ${sc} 即可在「开始站立」与「确认坐下」间快速切换。`,
@@ -386,7 +399,7 @@ const MESSAGES: Record<Language, Messages> = {
         "点击右下角托盘图标打开菜单与统计；桌面桌宠支持贴边自动隐藏、悬停探出与双击切换站立/坐下。",
       previewCardTitle: "先试看一次提醒效果",
       previewCardDesc: "预览不会影响正式计时与今日统计。",
-      skip: "跳过，按默认开始",
+      skip: "直接按推荐开始",
       back: "上一步",
       next: "下一步",
       startNow: "开始使用",
@@ -562,9 +575,25 @@ const MESSAGES: Record<Language, Messages> = {
       title: "Reminders & Appearance",
       openStats: "Analytics",
       sectionRhythm: "RHYTHM",
-      sectionReminders: "REMINDERS",
       sectionPet: "DESKTOP PET",
       sectionGeneral: "GENERAL",
+      sectionAdvanced: "ADVANCED",
+      advancedTitle: "Advanced",
+      advancedSummary: (idleMins) =>
+        `Away ${idleMins}m · Banners · Fullscreen · Shortcut`,
+      rhythmPickerAria: "Choose work rhythm preset",
+      rhythmPresets: {
+        light: "Light",
+        recommended: "Balanced",
+        deep: "Deep",
+      },
+      rhythmRecommendedTag: "Recommended",
+      rhythmPairLabel: (work, stand) => `${work}m sit · ${stand}m stand`,
+      resetRecommendedLabel: "Reset to recommended",
+      resetRecommendedDesc:
+        "Restores intervals and alert defaults while keeping language, theme, and pet",
+      resetRecommendedButton: "Reset",
+      alreadyRecommended: "Default",
       workMinutesLabel: "Sitting interval",
       standMinutesLabel: "Standing goal",
       idleMinutesLabel: "Away threshold",
@@ -614,31 +643,16 @@ const MESSAGES: Record<Language, Messages> = {
     onboarding: {
       stepLabel: (step, total) => `STEP ${step} OF ${total}`,
       step1Eyebrow: "WELCOME",
-      step1Title: "Break sitting streaks without breaking focus",
+      step1Title: "Ready with recommended defaults",
       step1Subtitle:
-        "Pick your preferred language and theme first — everything stays editable in Preferences.",
-      principles: [
-        {
-          title: "Elapsed-time tracking, zero countdown stress",
-          desc: "Displays how long you have been sitting or standing. Stand up when ready or defer 5 minutes.",
-        },
-        {
-          title: "Smart away freeze & break reset",
-          desc: "Freezes while you briefly step away, and automatically starts a fresh round after a long break or sleep.",
-        },
-        {
-          title: "Explicit standing confirmation",
-          desc: "Standing begins when you confirm, and sitting down automatically kicks off the next round.",
-        },
-      ],
-      step2Eyebrow: "WORK RHYTHM",
-      step2Title: "Tune your intervals & startup behavior",
+        "No heavy setup needed — click Next to get started, or fine-tune anytime in Preferences.",
+      recommendedIncluded:
+        "Enabled by default: 5m away auto-freeze · fullscreen silence · auto-hiding pet · system theme",
+      petSectionLabel: "Choose a desktop pet",
+      step2Eyebrow: "ALMOST READY",
+      step2Title: "Preview your reminder and start",
       step2Subtitle:
-        "The default 50 min sitting + 10 min standing rhythm works great for most desks.",
-      step3Eyebrow: "CONTROLS",
-      step3Title: "Configure alerts & try a live preview",
-      step3Subtitle:
-        "Preview how the corner reminder card looks, then start your first sitting round.",
+        "Launch at login is off by default — toggle below if you'd like it.",
       shortcutCardTitle: "Global keyboard shortcut",
       shortcutCardDesc: (sc) =>
         `Press ${sc} anytime to switch between standing and sitting down without leaving your app.`,
@@ -650,7 +664,7 @@ const MESSAGES: Record<Language, Messages> = {
         "Click the tray icon for stats or quiet mode; drag the desktop pet to screen edges to auto-hide, hover to peek out, or double-click to stand/sit.",
       previewCardTitle: "Preview the reminder card",
       previewCardDesc: "Safe preview — does not alter active timers or stats.",
-      skip: "Skip with defaults",
+      skip: "Start with defaults",
       back: "Back",
       next: "Next",
       startNow: "Start tracking",

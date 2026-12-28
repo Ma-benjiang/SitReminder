@@ -662,6 +662,9 @@ html.platform-windows .pet-pill {
   .glass-close-btn,
   .segment-btn,
   .pet-preset-btn,
+  .rhythm-preset-btn,
+  .disclosure-trigger,
+  .disclosure-chevron,
   .stepper-btn,
   .row-interactive,
   .modal-backdrop,
@@ -681,6 +684,8 @@ html.platform-windows .pet-pill {
   .glass-close-btn:active,
   .segment-btn:active,
   .pet-preset-btn:active,
+  .rhythm-preset-btn:active,
+  .disclosure-trigger:active,
   .sprite-dropzone:active,
   .state-chip:active {
     transform: none !important;
@@ -953,6 +958,96 @@ html.platform-windows .pet-pill {
   background: var(--surface-1);
   color: var(--ink);
   box-shadow: var(--segment-active-shadow);
+}
+
+.rhythm-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: var(--rounded-md);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--ink-subtle);
+  text-align: left;
+  min-width: 0;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.rhythm-preset-btn:hover {
+  border-color: var(--hairline-strong);
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.rhythm-preset-btn:active {
+  transform: scale(0.98);
+}
+
+.rhythm-preset-btn.is-active {
+  border-color: var(--primary);
+  background: var(--surface-1);
+  color: var(--ink);
+  box-shadow: var(--segment-active-shadow);
+}
+
+.rhythm-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: var(--rounded-pill);
+  background: var(--surface-3);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink-muted);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+}
+
+.rhythm-preset-btn.is-active .rhythm-badge {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--on-primary);
+}
+
+.disclosure-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.disclosure-trigger:hover {
+  background: var(--surface-2);
+}
+
+.disclosure-trigger:active {
+  background: var(--surface-3);
+}
+
+.disclosure-chevron {
+  color: var(--ink-subtle);
+  flex-shrink: 0;
+  transform: rotate(0deg);
+  transition: transform var(--dur-normal) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.disclosure-chevron.is-open {
+  transform: rotate(90deg);
+  color: var(--ink);
 }
 
 .pet-thumb {

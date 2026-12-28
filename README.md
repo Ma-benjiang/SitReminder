@@ -45,7 +45,7 @@ Most break reminders rely on **stressful countdowns** and **jarring full-screen 
     <td width="50%" valign="top">
       <h3>⏱️ Stress-Free Elapsed Timer</h3>
       <ul>
-        <li>Gently cues you to stand after <strong>50 min</strong> (default) and sit back down after <strong>10 min</strong> — or snooze 5 min in one click</li>
+        <li>Gently cues you to stand after <strong>60 min</strong> (default) and sit back down after <strong>10 min</strong> — or snooze 5 min in one click</li>
         <li>Crisp <code>tabular-nums</code> clocks show how long you have been sitting or standing without countdown anxiety</li>
         <li>Explicit stand/sit confirmation prevents accidental or false rounds</li>
       </ul>
@@ -73,7 +73,7 @@ Most break reminders rely on **stressful countdowns** and **jarring full-screen 
       <ul>
         <li>Live session bar, 4-card Today summary with stand/sit ratio bar, interactive 7-day chart, and 30-day totals</li>
         <li><strong>Single-Instance Background App</strong>: Powered by Tauri v2 + Rust with Dark / Light / Auto themes and EN / ZH UI</li>
-        <li>3-step first-launch setup, launch at login, and quick Do Not Disturb presets (30m, 1h, 2h, or until 8 AM)</li>
+        <li>2-step first-launch setup, launch at login, and quick Do Not Disturb presets (30m, 1h, 2h, or until 8 AM)</li>
       </ul>
     </td>
   </tr>
